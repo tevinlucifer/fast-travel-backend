@@ -15,6 +15,9 @@ const app = express();
 
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://godakandasanchitha-eng.github.io,https://lanka-rides-kappa.vercel.app,https://fast-travel-1.vercel.app,http://localhost:3000,http://localhost:3001,http://localhost:5500,http://127.0.0.1:3001,http://127.0.0.1:5500')
   .split(',').map(s => s.trim()).filter(Boolean);
+if (!ALLOWED_ORIGINS.includes('https://lankan-rides04.vercel.app')) {
+  ALLOWED_ORIGINS.push('https://lankan-rides04.vercel.app');
+}
 
 app.use(cors((req, cb) => {
   const origin = req.headers.origin;
@@ -197,7 +200,7 @@ app.get('/api/settings', requireStaff, (req, res) => {
   }
 });
 
-app.post('/api/settings', requireStaff, (req, res) => {
+app.post('/api/settings', requireStaff, async (req, res) => {
   try {
     const newSettings = req.body || {};
     const booleanKeys = [
@@ -251,9 +254,31 @@ app.post('/api/settings', requireStaff, (req, res) => {
     if (newSettings.bookingConfirmation !== undefined && !['Manual', 'Automatic'].includes(newSettings.bookingConfirmation)) {
       return res.status(400).json({ success: false, message: 'Invalid booking confirmation mode.' });
     }
-    settingsStore = { ...settingsStore, ...newSettings };
-    db.settings = settingsStore;
-    saveDb();
+    const updatedSettings = { ...settingsStore, ...newSettings };
+    if (process.env.VERCEL) {
+      if (!pool || !pgReady) {
+        return res.status(503).json({
+          success: false,
+          message: 'Persistent settings storage is unavailable. Verify DATABASE_URL and database connectivity in Vercel.',
+        });
+      }
+      try {
+        await pool.query(
+          `insert into backoffice.settings (id, data) values ('main', $1)
+           on conflict (id) do update set data = excluded.data`,
+          [JSON.stringify(updatedSettings)]
+        );
+      } catch (err) {
+        console.error('Error persisting settings:', err);
+        return res.status(500).json({ success: false, message: 'Settings could not be saved to the database.' });
+      }
+      settingsStore = updatedSettings;
+      db.settings = updatedSettings;
+    } else {
+      settingsStore = updatedSettings;
+      db.settings = updatedSettings;
+      saveDb();
+    }
     console.log('[SETTINGS DEBUG] Updated settings:', settingsStore);
     return res.status(200).json({ success: true, settings: settingsStore, message: 'Settings updated successfully.' });
   } catch (err) {
