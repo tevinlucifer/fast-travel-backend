@@ -9,6 +9,7 @@ import 'dotenv/config';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const app = express();
 
@@ -26,8 +27,8 @@ app.use(express.json());
 // Never serve server code, data or dependencies as static files
 app.use((req, res, next) => /^\/(data|node_modules|server\.js|package|\.)/i.test(req.path) ? res.status(404).end() : next());
 
-// Serve static frontend assets
-app.use(express.static(__dirname));
+// Serve static frontend assets locally; Vercel serves public/ assets from its CDN.
+app.use(express.static(PUBLIC_DIR));
 
 const otpStore = new Map();
 
@@ -975,9 +976,10 @@ app.delete('/api/users/:id', requireStaff, (req, res) => {
   res.json({ success: true });
 });
 
+app.use('/api', (req, res) => res.status(404).json({ success: false, message: 'API endpoint not found.' }));
+
 app.get(/(.*)/, (req, res) => {
-  const page = fs.existsSync(path.join(__dirname, 'index.html')) ? 'index.html' : 'index_2.html';
-  res.sendFile(path.join(__dirname, page));
+  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
 const PORT = process.env.PORT || 4000;

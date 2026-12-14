@@ -155,7 +155,7 @@
           radial-gradient(circle at 18% 15%, rgba(217,119,6,.22), transparent 42%),
           radial-gradient(circle at 82% 22%, rgba(59,130,246,.22), transparent 45%),
           radial-gradient(circle at 50% 88%, rgba(168,85,247,.18), transparent 48%),
-          url("images/hero-car.jpg");
+          url("/images/hero-car.jpg");
         background-size: cover;
         background-position: center;
         background-attachment: fixed;
@@ -958,10 +958,10 @@
     <section id="login">
       <div class="lp">
         <div class="lp-brand">
-          <div class="logo"><img src="images/resizes%20company%20logo%20512.png" alt="TD World"></div>
+          <div class="logo"><img src="/images/resizes%20company%20logo%20512.png" alt="TD World"></div>
           <span>Lanka Rides Back Office</span>
         </div>
-        <img src="images/hero-car.jpg" alt="">
+        <img src="/images/hero-car.jpg" alt="">
         <h2><b>Secure access.</b><br><span>Smarter control.</span></h2>
       </div>
       <form class="lf" id="lf">
@@ -977,6 +977,7 @@
         </div>
         <button class="btn" style="padding:16px">Log in</button>
         <div id="err"></div>
+        <p class="sub" style="text-align:center;margin-top:12px">Sign in with a Firebase Authentication account. Back-office user records do not set login passwords.</p>
         <p class="sub" style="text-align:center;margin-top:30px">Powered by TD World</p>
       </form>
     </section>
@@ -984,7 +985,7 @@
       <button id="navBackdrop" class="nav-backdrop hidden" type="button" aria-label="Close navigation" tabindex="-1"></button>
       <aside class="side" id="side">
         <div class="brand">
-          <div class="logo"><img src="images/resizes%20company%20logo%20512.png" alt="TD World"></div>
+          <div class="logo"><img src="/images/resizes%20company%20logo%20512.png" alt="TD World"></div>
           <b>Lanka Rides Back Office</b>
         </div>
         <div id="nv"></div>
@@ -1459,18 +1460,44 @@
       $('#lf').onsubmit = async (e) => {
         e.preventDefault();
         $('#err').textContent = '';
+        $('#err').style.color = '';
         try {
           await signInWithEmailAndPassword(auth, $('#em').value, $('#pw').value);
-        } catch {
-          $('#err').textContent = 'Invalid email or password.';
+        } catch (error) {
+          $('#err').textContent = authErrorMessage(error);
+        }
+      };
+      const authErrorMessage = error => {
+        switch (error?.code) {
+          case 'auth/invalid-credential':
+          case 'auth/user-not-found':
+          case 'auth/wrong-password':
+            return 'Invalid email or password.';
+          case 'auth/unauthorized-domain':
+            return `This domain (${location.hostname}) is not authorized in Firebase Authentication. Add it under Authentication > Settings > Authorized domains.`;
+          case 'auth/network-request-failed':
+            return 'Could not reach Firebase Authentication. Check your connection and try again.';
+          default:
+            return error?.message || 'Unable to sign in. Please try again.';
         }
       };
       $('#fp').onclick = async (e) => {
         e.preventDefault();
+        $('#err').style.color = '';
         if (!$('#em').value) return $('#err').textContent = 'Enter your email first.';
-        await sendPasswordResetEmail(auth, $('#em').value).catch(() => {});
-        $('#err').style.color = '#34d399';
-        $('#err').textContent = 'If the account exists, a reset email was sent.';
+        try {
+          await sendPasswordResetEmail(auth, $('#em').value);
+          $('#err').style.color = '#34d399';
+          $('#err').textContent = 'If the account exists, a reset email was sent.';
+        } catch (error) {
+          if (error?.code === 'auth/user-not-found') {
+            $('#err').style.color = '#34d399';
+            $('#err').textContent = 'If the account exists, a reset email was sent.';
+            return;
+          }
+          $('#err').style.color = '#f87171';
+          $('#err').textContent = authErrorMessage(error);
+        }
       };
       $('#lo').onclick = e => { e.preventDefault(); setMobileNav(false); signOut(auth); };
 
