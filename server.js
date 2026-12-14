@@ -191,17 +191,19 @@ app.post('/api/verify-otp', async (req, res) => {
   }
 });
 
-app.get('/api/settings', requireStaff, (req, res) => {
+app.get('/api/settings', requireStaff, async (req, res) => {
   try {
+    await refreshSettingsStore();
     return res.status(200).json({ success: true, settings: settingsStore });
   } catch (err) {
     console.error('Error fetching settings:', err);
-    return res.status(500).json({ success: false, message: 'Server error retrieving settings.' });
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Settings storage is unavailable.' });
   }
 });
 
 app.post('/api/settings', requireStaff, async (req, res) => {
   try {
+    await refreshSettingsStore();
     const newSettings = req.body || {};
     const booleanKeys = [
       'onlineBookings', 'maintenanceMode', 'flightRequired', 'nationalityRequired',
@@ -291,6 +293,7 @@ const DB_FILE = path.join(__dirname, 'data', 'db.json');
 const COLLECTIONS = ['bookings', 'drivers', 'fleet', 'users'];
 let db = { bookings: [], drivers: [], fleet: [], users: [] };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch {}
+db.settings = db.settings || settingsStore;
 
 const pool = process.env.DATABASE_URL
   ? new pg.Pool({
@@ -347,6 +350,25 @@ const saveDb = () => {
 
 if (pool) {
   try {
+    await pool.query('create schema if not exists backoffice');
+    for (const k of COLLECTIONS) {
+      await pool.query(
+        `create table if not exists backoffice.${k} (
+          id text primary key,
+          data jsonb not null,
+          updated_at timestamptz not null default now(),
+          seq bigserial not null
+        )`
+      );
+      await pool.query(`alter table backoffice.${k} add column if not exists updated_at timestamptz not null default now()`);
+      await pool.query(`alter table backoffice.${k} add column if not exists seq bigserial`);
+    }
+    await pool.query(
+      `create table if not exists backoffice.settings (
+        id text primary key,
+        data jsonb not null
+      )`
+    );
     let found = 0;
     for (const k of COLLECTIONS) {
       const r = await pool.query(`select data from backoffice.${k} order by seq`);
@@ -366,6 +388,31 @@ const bookingsStore = db.bookings;
 settingsStore = {
   ...settingsStore,
   ...Object.fromEntries(Object.entries(db.settings || {}).filter(([, value]) => value !== null && value !== undefined)),
+};
+const ensureVercelDatabase = () => {
+  if (process.env.VERCEL && (!pool || !pgReady)) {
+    throw new Error('Persistent PostgreSQL storage is unavailable.');
+  }
+};
+const refreshSettingsStore = async () => {
+  ensureVercelDatabase();
+  if (!pool || !pgReady) return settingsStore;
+  const result = await pool.query(`select data from backoffice.settings where id = 'main'`);
+  if (result.rows[0]) {
+    settingsStore = {
+      ...settingsStore,
+      ...Object.fromEntries(Object.entries(result.rows[0].data || {}).filter(([, value]) => value !== null && value !== undefined)),
+    };
+    db.settings = settingsStore;
+  }
+  return settingsStore;
+};
+const refreshBookingsStore = async () => {
+  ensureVercelDatabase();
+  if (!pool || !pgReady) return bookingsStore;
+  const result = await pool.query('select data from backoffice.bookings order by seq');
+  bookingsStore.splice(0, bookingsStore.length, ...result.rows.map(row => row.data));
+  return bookingsStore;
 };
 const rateLimit = new Map();
 
@@ -559,8 +606,18 @@ const vehicleType = (v) => {
   return '';
 };
 
-app.post('/api/bookings', (req, res) => {
+app.post('/api/bookings', async (req, res) => {
   try {
+    try {
+      await refreshSettingsStore();
+      await refreshBookingsStore();
+    } catch (err) {
+      console.error('Error loading booking data:', err);
+      return res.status(process.env.VERCEL ? 503 : 500).json({
+        success: false,
+        message: 'Booking storage is unavailable. Please try again later.',
+      });
+    }
     const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.ip;
     const now = Date.now();
     const hits = (rateLimit.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
@@ -707,8 +764,29 @@ app.post('/api/bookings', (req, res) => {
       }
     }
 
+    if (process.env.VERCEL) {
+      if (!pool || !pgReady) {
+        return res.status(503).json({
+          success: false,
+          message: 'Booking storage is unavailable. Please try again later.',
+        });
+      }
+      try {
+        await pool.query(
+          `insert into backoffice.bookings (id, data) values ($1, $2)`,
+          [String(booking.id), JSON.stringify(booking)]
+        );
+      } catch (err) {
+        console.error('Error persisting booking:', err);
+        return res.status(503).json({
+          success: false,
+          message: 'Your booking could not be saved. Please try again later.',
+        });
+      }
+    } else {
+      saveDb();
+    }
     bookingsStore.unshift(booking);
-    saveDb();
     console.log('[BOOKING] New booking', booking.id, booking.name);
 
     if (booking.status === 'Accepted' && settingsStore.statusNotifications !== false) {
@@ -731,13 +809,27 @@ app.post('/api/bookings', (req, res) => {
   }
 });
 
-app.get('/api/bookings', requireStaff, (req, res) => {
-  res.status(200).json({ success: true, bookings: bookingsStore });
+app.get('/api/bookings', requireStaff, async (req, res) => {
+  try {
+    await refreshBookingsStore();
+    return res.status(200).json({ success: true, bookings: bookingsStore });
+  } catch (err) {
+    console.error('Error fetching bookings:', err);
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Booking storage is unavailable.' });
+  }
 });
 
-app.patch('/api/bookings/:id', requireStaff, (req, res) => {
+app.patch('/api/bookings/:id', requireStaff, async (req, res) => {
+  try {
+    await refreshSettingsStore();
+    await refreshBookingsStore();
+  } catch (err) {
+    console.error('Error loading booking data:', err);
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Booking storage is unavailable.' });
+  }
   const b = bookingsStore.find(x => x.id === req.params.id);
   if (!b) return res.status(404).json({ success: false, message: 'Booking not found.' });
+  const previousBooking = { ...b };
   const { status, driver, vehicle, reason, payment, driverId, fare, distanceKm, waitingHours } = req.body || {};
   const prevStatus = b.status;
   const paymentTypes = String(settingsStore.paymentMethods || PAYMENT_TYPES.join(',')).split(',').map(type => type.trim()).filter(Boolean);
@@ -846,7 +938,20 @@ app.patch('/api/bookings/:id', requireStaff, (req, res) => {
       : hoursUntilPickup >= 24 ? Number(settingsStore.cancelFee24) || 0 : Number(settingsStore.cancelFeeUnder24) || 0;
     b.cancellationFee = Math.round((Number(b.fare) || 0) * b.cancellationFeePercent / 100);
   }
-  saveDb();
+  if (process.env.VERCEL) {
+    try {
+      await pool.query(
+        'update backoffice.bookings set data = $2, updated_at = now() where id = $1',
+        [String(b.id), JSON.stringify(b)]
+      );
+    } catch (err) {
+      Object.assign(b, previousBooking);
+      console.error('Error persisting booking update:', err);
+      return res.status(503).json({ success: false, message: 'The booking update could not be saved.' });
+    }
+  } else {
+    saveDb();
+  }
 
   if (settingsStore.statusNotifications !== false && ['Accepted', 'Rejected'].includes(status) && status !== prevStatus) {
     notifyCustomer(b, status.toLowerCase()).catch(e => console.error('[NOTIFY] failed:', e.message));
@@ -854,8 +959,14 @@ app.patch('/api/bookings/:id', requireStaff, (req, res) => {
   res.status(200).json({ success: true, booking: b });
 });
 
-app.get('/api/public-config', (req, res) => {
+app.get('/api/public-config', async (req, res) => {
   res.set('Cache-Control', 'no-store');
+  try {
+    await refreshSettingsStore();
+  } catch (err) {
+    console.error('Error fetching public settings:', err);
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Public settings are unavailable.' });
+  }
   const publicKeys = [
     'onlineBookings', 'maintenanceMode', 'minNotice', 'maxDuration', 'buffer', 'grace', 'maxPassengers',
     'closedDates', 'airportSameDayHours', 'cancelFee48', 'cancelFee24', 'cancelFeeUnder24',
@@ -876,9 +987,15 @@ app.get('/api/public-config', (req, res) => {
   return res.json({ success: true, settings });
 });
 
-app.get('/api/categories', (req, res) => {
+app.get('/api/categories', async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ success: true, categories: { Sedan: true, SUV: true, KDH: true, Hatchback: true, ...(settingsStore.categories || {}) } });
+  try {
+    await refreshSettingsStore();
+    return res.json({ success: true, categories: { Sedan: true, SUV: true, KDH: true, Hatchback: true, ...(settingsStore.categories || {}) } });
+  } catch (err) {
+    console.error('Error fetching vehicle categories:', err);
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Vehicle categories are unavailable.' });
+  }
 });
 
 const VEHICLE_TYPES = ['Sedan', 'SUV', 'KDH', 'Hatchback'];
