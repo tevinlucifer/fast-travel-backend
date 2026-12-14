@@ -1075,9 +1075,18 @@
         "'": '&#39;'
       }[c]));
       const LKR = n => n ? `${CFG.currency || 'LKR'} ${Number(n).toLocaleString()}` : '—';
-      const API = (['5500', '5501'].includes(location.port) || location.protocol === 'file:') ? 'http://localhost:3000' : '';
+      const API = (['5500', '5501'].includes(location.port) || location.protocol === 'file:') ? 'http://localhost:4000' : '';
 
-      let BK = [], CFG = { minNotice: 3, maxDuration: 14, buffer: 30, grace: 15, rateSedan: 120, rateKDH: 280, rateHatch: 95, rateSUV: 0 };
+      let BK = [], CFG = {
+        minNotice: 3, maxDuration: 14, buffer: 30, grace: 15, maxPassengers: 50, airportSameDayHours: 24,
+        cancelFee48: 0, cancelFee24: 25, cancelFeeUnder24: 50,
+        baseFare: 0, minimumFare: 0, rateSedan: 120, rateKDH: 280, rateHatch: 95, rateSUV: 0,
+        airportSurcharge: 0, nightSurcharge: 0, waitingCharge: 0, bookingFee: 0, taxPercent: 0, depositPercent: 0,
+        currency: 'LKR'
+      };
+      const mergeSettings = settings => Object.entries(settings || {}).forEach(([key, value]) => {
+        if (value !== null && value !== undefined) CFG[key] = value;
+      });
       let FLEET = [], DR = [];
       let US = [];
 
@@ -1096,7 +1105,7 @@
         try {
           [BK, DR, FLEET, US] = (await Promise.all([api('/bookings'), api('/drivers'), api('/fleet'), api('/users')])).map(r => r.bookings || r.drivers || r.fleet || r.users);
           const s = await api('/settings');
-          Object.assign(CFG, s.settings || {});
+          mergeSettings(s.settings);
           PAYS.splice(0, PAYS.length, ...String(CFG.paymentMethods || 'Cash,Card,Online transfer').split(',').map(v => v.trim()).filter(Boolean));
           route(true);
         } catch (e) {
@@ -1347,7 +1356,7 @@
       }
 
       const save = (p, id, b) => api(id ? `${p}/${id}` : p, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(b) });
-      const openDr = d => openForm({ title: d ? 'Edit driver' : 'Driver details', data: d, save: d ? 'Save changes' : 'Save driver', fields: [{ k: 'firstName', l: 'First name', r: 1 }, { k: 'lastName', l: 'Last name' }, { k: 'phone', l: 'Phone number', t: 'tel', r: 1 }, { k: 'email', l: 'Email', t: 'email' }, { k: 'nic', l: 'NIC No' }, { k: 'license', l: 'Driving licence' }, { k: 'address', l: 'Address', w: 1 }, { k: 'city', l: 'City (district)', t: 'select', o: DIST, ph: 'Select district' }], seg: { title: 'Availability', k: 'status', def: 'Available', o: [['Available', '', 'stAvailable'], ['Unavailable', '', 'stUnavailable'], ['On trip', '', 'stOntrip']] }, onSave: b => save('/drivers', d?.id, b) });
+      const openDr = d => openForm({ title: d ? 'Edit driver' : 'Driver details', data: d, save: d ? 'Save changes' : 'Save driver', fields: [{ k: 'firstName', l: 'First name', r: 1 }, { k: 'lastName', l: 'Last name' }, { k: 'phone', l: 'Phone number', t: 'tel', r: 1 }, { k: 'email', l: 'Email', t: 'email' }, { k: 'nic', l: 'NIC No' }, { k: 'license', l: 'Driving licence' }, { k: 'address', l: 'Address', w: 1 }, { k: 'city', l: 'City (district)', t: 'select', o: DIST, ph: 'Select district' }, { k: 'vehicleType', l: 'Vehicle type', t: 'select', o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }], seg: { title: 'Availability', k: 'status', def: 'Available', o: [['Available', '', 'stAvailable'], ['Unavailable', '', 'stUnavailable'], ['On trip', '', 'stOntrip']] }, onSave: b => save('/drivers', d?.id, b) });
       const openVe = d => openForm({ title: d ? 'Edit vehicle' : 'Vehicle details', data: d, save: d ? 'Save changes' : 'Save vehicle', fields: [{ k: 'name', l: 'Vehicle name', r: 1 }, { k: 'model', l: 'Vehicle model', r: 1 }, { k: 'plate', l: 'Number plate', r: 1 }, { k: 'type', l: 'Vehicle type', t: 'select', r: 1, o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }, { k: 'color', l: 'Vehicle colour' }, { k: 'seats', l: 'Vehicle seats', t: 'number' }], seg: { title: 'Air conditioning', k: 'ac', def: 'A/C', nb: 1, o: [['A/C'], ['Non A/C']] }, onSave: b => save('/fleet', d?.id, b) });
       const createUs = async (b, password) => {
         const credential = await createUserWithEmailAndPassword(userAuth, b.email, password);
@@ -1420,10 +1429,18 @@
           return api('/settings', { method: 'POST', body: JSON.stringify({ categories: cats }) }).then(() => { CFG.categories = cats; route(); }).catch(e => alert(e.message));
         }
         if (t.id == 'sv') {
+          const updates = {};
           document.querySelectorAll('[data-k]').forEach(i => {
-            CFG[i.dataset.k] = i.type == 'checkbox' ? i.checked : i.type == 'number' ? Number(i.value) : i.value;
+            if (i.type == 'checkbox') updates[i.dataset.k] = i.checked;
+            else if (i.type == 'number') {
+              if (i.value.trim() !== '') updates[i.dataset.k] = Number(i.value);
+            } else updates[i.dataset.k] = i.value;
           });
-          return api('/settings', { method: 'POST', body: JSON.stringify(CFG) }).then(() => alert('Saved')).catch(e => alert(e.message));
+          return api('/settings', { method: 'POST', body: JSON.stringify(updates) }).then(r => {
+            mergeSettings(r.settings || updates);
+            route();
+            alert('Saved');
+          }).catch(e => alert(e.message));
         }
         if (t.id == 'ex' && EXP) {
           const c = `\ufeff${[EXP.head, ...EXP.rows].map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n')}`;
@@ -1434,6 +1451,7 @@
           return;
         }
         const tr = t.closest('tr[data-go]');
+        if (t.closest('a')) return;
         if (tr && !t.closest('button')) location.hash = tr.dataset.go;
         else if (t.closest('tr[data-go]') && t.classList.contains('g')) location.hash = t.closest('tr').dataset.go;
       });

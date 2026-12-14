@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://godakandasanchitha-eng.github.io,https://lanka-rides-kappa.vercel.app,https://fast-travel-1.vercel.app,http://localhost:3000,http://localhost:5500,http://127.0.0.1:5500')
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://godakandasanchitha-eng.github.io,https://lanka-rides-kappa.vercel.app,https://fast-travel-1.vercel.app,http://localhost:3000,http://localhost:3001,http://localhost:5500,http://127.0.0.1:3001,http://127.0.0.1:5500')
   .split(',').map(s => s.trim()).filter(Boolean);
 
 app.use(cors((req, cb) => {
@@ -337,7 +337,10 @@ if (pool) {
 }
 
 const bookingsStore = db.bookings;
-settingsStore = { ...settingsStore, ...(db.settings || {}) };
+settingsStore = {
+  ...settingsStore,
+  ...Object.fromEntries(Object.entries(db.settings || {}).filter(([, value]) => value !== null && value !== undefined)),
+};
 const rateLimit = new Map();
 
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || 'AIzaSyAHaToGc7F2vlQt6bDXRMMHjnqRf4OANfc';
@@ -852,11 +855,13 @@ app.get('/api/categories', (req, res) => {
   res.json({ success: true, categories: { Sedan: true, SUV: true, KDH: true, Hatchback: true, ...(settingsStore.categories || {}) } });
 });
 
+const VEHICLE_TYPES = ['Sedan', 'SUV', 'KDH', 'Hatchback'];
 const DRIVER_STATUS = ['Available', 'Unavailable', 'On trip'];
 const driverFields = (src) => ({
   firstName: clean(src.firstName, 60), lastName: clean(src.lastName, 60), phone: clean(src.phone, 30),
   email: clean(src.email, 120), nic: clean(src.nic, 20), license: clean(src.license, 30),
   address: clean(src.address, 200), city: clean(src.city, 40),
+  vehicleType: VEHICLE_TYPES.includes(src.vehicleType) ? src.vehicleType : '',
 });
 db.drivers.forEach(d => {
   if (!d.status) d.status = d.available ? 'Available' : 'Unavailable';
@@ -865,7 +870,9 @@ db.drivers.forEach(d => {
 
 app.get('/api/drivers', requireStaff, (req, res) => res.json({ success: true, drivers: db.drivers }));
 app.post('/api/drivers', requireStaff, (req, res) => {
-  const f = driverFields(req.body || {});
+  const body = req.body || {};
+  if (body.vehicleType && !VEHICLE_TYPES.includes(body.vehicleType)) return res.status(400).json({ success: false, message: 'Invalid vehicle type.' });
+  const f = driverFields(body);
   if (!f.firstName || !f.phone) return res.status(400).json({ success: false, message: 'First name and phone number are required.' });
   if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) return res.status(400).json({ success: false, message: 'Invalid email address.' });
   const status = DRIVER_STATUS.includes(req.body?.status) ? req.body.status : 'Available';
@@ -882,11 +889,16 @@ app.patch('/api/drivers/:id', requireStaff, (req, res) => {
     if (body.status !== d.status) d.updatedAt = new Date().toISOString();
     d.status = body.status;
   }
+  if (body.vehicleType !== undefined && body.vehicleType !== '' && !VEHICLE_TYPES.includes(body.vehicleType)) {
+    return res.status(400).json({ success: false, message: 'Invalid vehicle type.' });
+  }
   if (body.firstName !== undefined) {
     const f = driverFields({ ...d, ...body });
     if (!f.firstName || !f.phone) return res.status(400).json({ success: false, message: 'First name and phone number are required.' });
     if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) return res.status(400).json({ success: false, message: 'Invalid email address.' });
     Object.assign(d, f, { name: `${f.firstName} ${f.lastName}`.trim() });
+  } else if (body.vehicleType !== undefined) {
+    d.vehicleType = body.vehicleType;
   }
   saveDb();
   res.json({ success: true, driver: d });
@@ -896,7 +908,6 @@ app.delete('/api/drivers/:id', requireStaff, (req, res) => {
   res.json({ success: true });
 });
 
-const VEHICLE_TYPES = ['Sedan', 'SUV', 'KDH', 'Hatchback'];
 const vehicleFields = (src) => ({
   name: clean(src.name, 80), model: clean(src.model, 80), plate: clean(src.plate, 20).toUpperCase(),
   type: VEHICLE_TYPES.includes(src.type) ? src.type : '', color: clean(src.color, 30),
@@ -969,7 +980,7 @@ app.get(/(.*)/, (req, res) => {
   res.sendFile(path.join(__dirname, page));
 });
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {
   console.log(`Backend server actively listening on port ${PORT}`);
 });

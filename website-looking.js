@@ -1,8 +1,9 @@
 // LankaRides website -> back office booking connector (v2, Glassy V5).
 // Add to the WEBSITE project and load it at the end of the page:
 //   <script src="website-booking.js"></script>
+// Local testing only: visitors to a public site cannot reach your localhost.
 (() => {
-  const BACKOFFICE_URL = 'https://amino-nashville-recognize-stakeholders.trycloudflare.com';
+  const BACKOFFICE_URL = 'http://localhost:4000';
 
   window.__lrOff?.();
 
