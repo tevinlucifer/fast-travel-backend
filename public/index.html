@@ -139,6 +139,15 @@
       .password-toggle { position: absolute; right: 7px; display: grid; place-items: center; padding: 7px; border: 0; border-radius: 8px; background: transparent; color: var(--mut); cursor: pointer; }
       .password-toggle:hover { color: var(--ink); background: rgba(255,255,255,.08); }
       .password-toggle svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .decline-dialog { width: min(460px,100%); border-color: rgba(239,68,68,.65); box-shadow: 0 24px 64px rgba(0,0,0,.55), 0 0 28px rgba(239,68,68,.12); }
+      .decline-warning { display: flex; align-items: flex-start; gap: 12px; padding: 14px; margin-bottom: 16px; border: 1px solid rgba(239,68,68,.45); border-radius: 14px; background: rgba(127,29,29,.2); }
+      .decline-warning svg { flex: none; width: 22px; height: 22px; margin-top: 2px; fill: none; stroke: #f87171; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .decline-warning h3 { margin: 0 0 5px; color: #f87171; }
+      .decline-warning p { margin: 0; color: var(--mut); font-size: 13px; }
+      .decline-dialog>label { display: block; margin: 8px 0 5px; font-size: 13px; font-weight: 600; }
+      .decline-dialog textarea { width: 100%; min-height: 84px; border-color: rgba(239,68,68,.42); }
+      .decline-dialog textarea:focus { border-color: rgba(239,68,68,.85); }
+      #decline-error { min-height: 18px; margin: 7px 0 0; color: #f87171; font-size: 13px; }
       .ac { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
       #merr { color: #f87171; font-size: 13px; margin-top: 10px; }
       .role-editor { width: min(760px,100%); }
@@ -1574,6 +1583,53 @@
         m.querySelector('input,select').focus();
       }
 
+      function openDeclineDialog(id) {
+        const m = document.createElement('div');
+        const close = () => { m.remove(); removeEventListener('keydown', onEscape); };
+        const onEscape = event => { if (event.key === 'Escape') close(); };
+        m.className = 'mo';
+        m.innerHTML = `<div class="mb decline-dialog" role="dialog" aria-modal="true" aria-labelledby="decline-title">
+          <div class="decline-warning" role="alert">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 19a1.2 1.2 0 0 0 1 1.8h16.4a1.2 1.2 0 0 0 1-1.8L12 3Z"/><path d="M12 9v4m0 3h.01"/></svg>
+            <div><h3 id="decline-title">Decline this booking?</h3><p>This request will be rejected. Enter a reason to continue.</p></div>
+          </div>
+          <label for="decline-reason">Reason for declining <i>*</i></label>
+          <textarea id="decline-reason" maxlength="200" rows="3" placeholder="Enter the reason for declining"></textarea>
+          <p id="decline-error" role="alert" aria-live="polite"></p>
+          <div class="ac"><button class="btn o" type="button" id="decline-cancel">Cancel</button><button class="btn r" type="button" id="decline-confirm">Decline request</button></div>
+        </div>`;
+        document.body.appendChild(m);
+        addEventListener('keydown', onEscape);
+        m.onclick = event => {
+          if (event.target === m || event.target.id === 'decline-cancel') close();
+        };
+        m.querySelector('#decline-confirm').onclick = async () => {
+          const reason = m.querySelector('#decline-reason').value.trim();
+          const error = m.querySelector('#decline-error');
+          const button = m.querySelector('#decline-confirm');
+          if (!reason) {
+            error.textContent = 'Enter a reason before declining this booking.';
+            m.querySelector('#decline-reason').focus();
+            return;
+          }
+          button.disabled = true;
+          button.textContent = 'Declining…';
+          try {
+            await api(`/bookings/${encodeURIComponent(id)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: 'Rejected', reason }),
+            });
+            close();
+            await load();
+          } catch (requestError) {
+            error.textContent = requestError.message;
+            button.disabled = false;
+            button.textContent = 'Decline request';
+          }
+        };
+        m.querySelector('#decline-reason').focus();
+      }
+
       function openRoleForm(role) {
         if (!can('roles.manage')) return;
         const m = document.createElement('div');
@@ -1723,8 +1779,7 @@
           return r && patch(t.dataset.can, { status: 'Cancelled', reason: r });
         }
         if (t.dataset.dec) {
-          const r = prompt('Reason for declining?');
-          return r && patch(t.dataset.dec, { status: 'Rejected', reason: r });
+          return openDeclineDialog(t.dataset.dec);
         }
         if (t.dataset.roleNew !== undefined) return openRoleForm();
         if (t.dataset.roleEdit) return openRoleForm(ROLE_DEFINITIONS.find(role => role.name === t.dataset.roleEdit));
