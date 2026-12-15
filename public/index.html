@@ -49,6 +49,60 @@
       [data-theme=light] .tsw .ti { color: #1e293b; }
       .tsw.fx { position: fixed; top: 18px; right: 18px; z-index: 9; }
       .mo { position: fixed; inset: 0; background: rgba(6,8,13,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
+      .save-status {
+        position: fixed;
+        top: 22px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 30;
+        width: min(760px, calc(100vw - 32px));
+        display: grid;
+        grid-template-columns: 48px 1fr auto;
+        gap: 16px;
+        align-items: start;
+        padding: 22px 24px;
+        border: 1px solid rgba(255,255,255,.18);
+        border-radius: 18px;
+        background: rgba(248,250,252,.96);
+        color: #172033;
+        box-shadow: 0 18px 48px rgba(0,0,0,.28);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+      }
+      [data-theme=dark] .save-status { background: rgba(24,29,40,.96); color: #f4f6fb; border-color: rgba(255,255,255,.16); }
+      .save-status-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 24px;
+        font-weight: 800;
+        color: #fff;
+      }
+      .save-status.saved .save-status-icon { background: #22b573; }
+      .save-status.error .save-status-icon { background: #f97316; }
+      .save-status h3 { margin: 2px 0 6px; font-size: 18px; }
+      .save-status p { color: #64748b; font-size: 14px; line-height: 1.45; }
+      [data-theme=dark] .save-status p { color: rgba(244,246,251,.68); }
+      .save-status-actions { grid-column: 2/-1; display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+      .save-status-actions .status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: #dcfce7;
+        color: #15803d;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .save-status.error .status-badge { background: #fff1e7; color: #c95a12; }
+      .save-status-actions button { cursor: pointer; }
+      @media(max-width:600px) {
+        .save-status { grid-template-columns: 40px 1fr; padding: 18px; }
+        .save-status-actions { grid-column: 1/-1; flex-wrap: wrap; }
+      }
       .mb {
         background: rgba(24,28,38,.78);
         backdrop-filter: blur(24px) saturate(150%);
@@ -1102,6 +1156,41 @@
         return d;
       }
 
+      function showSaveStatus(type, options = {}) {
+        document.querySelector('.save-status')?.remove();
+        const saved = type === 'saved';
+        const status = document.createElement('div');
+        status.className = `save-status ${saved ? 'saved' : 'error'}`;
+        status.setAttribute('role', saved ? 'status' : 'alert');
+        status.setAttribute('aria-live', 'polite');
+        const title = saved ? 'Saved' : 'Not Saved';
+        const detail = saved
+          ? (options.reason || 'Changes saved successfully.')
+          : (options.reason || 'The changes could not be saved.');
+        const count = Number(options.count || 0);
+        const countText = saved
+          ? `${count} update${count === 1 ? '' : 's'} saved and synced`
+          : `${count} unsaved update${count === 1 ? '' : 's'} pending`;
+        status.innerHTML = `
+          <div class="save-status-icon" aria-hidden="true">${saved ? '✓' : '!'}</div>
+          <div>
+            <h3>${title}</h3>
+            <p>${E(detail)}<br>${E(countText)}${saved ? '' : ' · Uncommitted changes detected'}</p>
+          </div>
+          <div class="save-status-actions">
+            ${saved
+              ? '<span class="status-badge">✓ Saved</span>'
+              : '<span class="status-badge">⚠ Not Saved</span><button type="button" class="btn glass-btn" id="retry-save">Save All Unsaved</button>'}
+          </div>`;
+        document.body.appendChild(status);
+        if (!saved) {
+          status.querySelector('#retry-save').onclick = () => document.getElementById('sv')?.click();
+          setTimeout(() => status.classList.add('visible'), 10);
+        } else {
+          setTimeout(() => status.remove(), 6000);
+        }
+      }
+
       async function load() {
         try {
           [BK, DR, FLEET, US] = (await Promise.all([api('/bookings'), api('/drivers'), api('/fleet'), api('/users')])).map(r => r.bookings || r.drivers || r.fleet || r.users);
@@ -1437,11 +1526,23 @@
               if (i.value.trim() !== '') updates[i.dataset.k] = Number(i.value);
             } else updates[i.dataset.k] = i.value;
           });
+          let changedCount = Object.keys(updates).filter(key => {
+            if (typeof CFG[key] === 'boolean') return CFG[key] !== updates[key];
+            if (typeof CFG[key] === 'number') return Number(CFG[key]) !== updates[key];
+            return String(CFG[key] ?? '') !== String(updates[key] ?? '');
+          }).length;
+          if (!changedCount) changedCount = Object.keys(updates).length;
           return api('/settings', { method: 'POST', body: JSON.stringify(updates) }).then(r => {
             mergeSettings(r.settings || updates);
             route();
-            alert('Saved');
-          }).catch(e => alert(e.message));
+            showSaveStatus('saved', {
+              count: changedCount,
+              reason: r.message || 'Changes saved successfully.'
+            });
+          }).catch(e => showSaveStatus('error', {
+            count: changedCount,
+            reason: e.message
+          }));
         }
         if (t.id == 'ex' && EXP) {
           const c = `\ufeff${[EXP.head, ...EXP.rows].map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n')}`;

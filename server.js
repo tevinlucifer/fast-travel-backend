@@ -279,10 +279,15 @@ app.post('/api/settings', requireStaff, async (req, res) => {
     } else {
       settingsStore = updatedSettings;
       db.settings = updatedSettings;
-      saveDb();
+      if (!saveDb()) {
+        return res.status(500).json({ success: false, message: 'Settings could not be saved to the local database file.' });
+      }
     }
     console.log('[SETTINGS DEBUG] Updated settings:', settingsStore);
-    return res.status(200).json({ success: true, settings: settingsStore, message: 'Settings updated successfully.' });
+    const successMessage = process.env.VERCEL
+      ? 'Changes saved successfully and synced to PostgreSQL.'
+      : 'Changes saved successfully to the local database.';
+    return res.status(200).json({ success: true, settings: settingsStore, message: successMessage });
   } catch (err) {
     console.error('Error updating settings:', err);
     return res.status(500).json({ success: false, message: 'Server error updating settings.' });
@@ -342,10 +347,12 @@ const saveDb = () => {
   try {
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
     fs.writeFileSync(DB_FILE, JSON.stringify(db));
+    if (pool && pgReady) saveToPg();
+    return true;
   } catch (e) {
     console.error('Save failed:', e.message);
+    return false;
   }
-  if (pool && pgReady) saveToPg();
 };
 
 if (pool) {
