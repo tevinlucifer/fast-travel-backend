@@ -454,6 +454,26 @@ const refreshUsersStore = async () => {
   db.users.splice(0, db.users.length, ...result.rows.map(row => row.data));
   return db.users;
 };
+const persistUserRecord = async user => {
+  if (process.env.VERCEL) {
+    ensureVercelDatabase();
+    await pool.query(
+      `insert into backoffice.users (id, data) values ($1, $2)
+       on conflict (id) do update set data = excluded.data, updated_at = now()`,
+      [String(user.id), JSON.stringify(user)]
+    );
+    return;
+  }
+  if (!saveDb()) throw new Error('The user could not be saved to the local database file.');
+};
+const deletePersistedUser = async id => {
+  if (process.env.VERCEL) {
+    ensureVercelDatabase();
+    await pool.query('delete from backoffice.users where id = $1', [String(id)]);
+    return;
+  }
+  if (!saveDb()) throw new Error('The user could not be removed from the local database file.');
+};
 const refreshCollectionStore = async collection => {
   ensureVercelDatabase();
   if (!COLLECTIONS.includes(collection)) throw new Error('Unknown data collection.');
@@ -1459,7 +1479,7 @@ app.get('/api/users', requireStaff, requirePermission('users.view'), (req, res) 
     ? { ...user, role: 'Owner', status: 'Active', protected: true }
     : user),
 }));
-app.post('/api/users', requireStaff, requirePermission('users.create'), (req, res) => {
+app.post('/api/users', requireStaff, requirePermission('users.create'), async (req, res) => {
   const f = userFields(req.body || {});
   const err = userError(f);
   if (err) return res.status(400).json({ success: false, message: err });
@@ -1472,10 +1492,17 @@ app.post('/api/users', requireStaff, requirePermission('users.create'), (req, re
   }
   if (db.users.some(u => u.email === f.email)) return res.status(400).json({ success: false, message: 'A user with this email already exists.' });
   const u = { id: 'US-' + Date.now().toString(36).toUpperCase(), ...f, createdAt: new Date().toISOString() };
-  db.users.push(u); saveDb();
+  db.users.push(u);
+  try {
+    await persistUserRecord(u);
+  } catch (err) {
+    db.users = db.users.filter(user => user.id !== u.id);
+    console.error('Error persisting new user:', err);
+    return res.status(503).json({ success: false, message: err.message || 'The user could not be saved.' });
+  }
   res.status(201).json({ success: true, user: u });
 });
-app.patch('/api/users/:id', requireStaff, requirePermission('users.edit'), (req, res) => {
+app.patch('/api/users/:id', requireStaff, requirePermission('users.edit'), async (req, res) => {
   const u = db.users.find(x => x.id === req.params.id);
   if (!u) return res.status(404).json({ success: false, message: 'User not found.' });
   if (String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
@@ -1485,9 +1512,16 @@ app.patch('/api/users/:id', requireStaff, requirePermission('users.edit'), (req,
     }
     const name = body.name === undefined ? u.name : clean(body.name, 80);
     if (!name) return res.status(400).json({ success: false, message: 'Full name is required.' });
+    const previousUser = { ...u };
     u.name = name;
     if (body.phone !== undefined) u.phone = clean(body.phone, 30);
-    saveDb();
+    try {
+      await persistUserRecord(u);
+    } catch (err) {
+      Object.assign(u, previousUser);
+      console.error('Error persisting administrator details:', err);
+      return res.status(503).json({ success: false, message: err.message || 'Administrator details could not be saved.' });
+    }
     return res.json({ success: true, user: { ...u, role: 'Owner', status: 'Active', protected: true } });
   }
   const isSelf = String(u.email || '').trim().toLowerCase() === String(req.user.email || '').trim().toLowerCase();
@@ -1508,10 +1542,18 @@ app.patch('/api/users/:id', requireStaff, requirePermission('users.edit'), (req,
     }
   }
   if (db.users.some(x => x.id !== u.id && x.email === f.email)) return res.status(400).json({ success: false, message: 'A user with this email already exists.' });
-  Object.assign(u, f); saveDb();
+  const previousUser = { ...u };
+  Object.assign(u, f);
+  try {
+    await persistUserRecord(u);
+  } catch (err) {
+    Object.assign(u, previousUser);
+    console.error('Error persisting user changes:', err);
+    return res.status(503).json({ success: false, message: err.message || 'User changes could not be saved.' });
+  }
   res.json({ success: true, user: u });
 });
-app.delete('/api/users/:id', requireStaff, requirePermission('users.delete'), (req, res) => {
+app.delete('/api/users/:id', requireStaff, requirePermission('users.delete'), async (req, res) => {
   const user = db.users.find(x => x.id === req.params.id);
   if (user && String(user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
     return res.status(403).json({ success: false, message: 'The full-access administrator account cannot be removed.' });
@@ -1519,7 +1561,16 @@ app.delete('/api/users/:id', requireStaff, requirePermission('users.delete'), (r
   if (user && String(user.email || '').trim().toLowerCase() === String(req.user.email || '').trim().toLowerCase()) {
     return res.status(403).json({ success: false, message: 'You cannot remove your own account.' });
   }
-  db.users = db.users.filter(x => x.id !== req.params.id); saveDb();
+  const userIndex = db.users.findIndex(x => x.id === req.params.id);
+  if (userIndex === -1) return res.json({ success: true });
+  const [removedUser] = db.users.splice(userIndex, 1);
+  try {
+    await deletePersistedUser(req.params.id);
+  } catch (err) {
+    db.users.splice(userIndex, 0, removedUser);
+    console.error('Error persisting user removal:', err);
+    return res.status(503).json({ success: false, message: err.message || 'User could not be removed.' });
+  }
   res.json({ success: true });
 });
 

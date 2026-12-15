@@ -1187,6 +1187,7 @@
       });
       let settingsLoaded = false;
       let CURRENT_PERMISSIONS = [];
+      let IS_SUPER_ADMIN = false;
       let ROLE_DEFINITIONS = [];
       let PERMISSION_CATALOG = [];
       let DASHBOARD_DATA = {};
@@ -1241,6 +1242,7 @@
         try {
           const me = await api('/me');
           CURRENT_PERMISSIONS = me.permissions || [];
+          IS_SUPER_ADMIN = me.isSuperAdmin === true;
           BK = [];
           DR = [];
           FLEET = [];
@@ -1287,6 +1289,7 @@
         } catch (e) {
           console.warn(e);
           CURRENT_PERMISSIONS = [];
+          IS_SUPER_ADMIN = false;
           ROLE_DEFINITIONS = [];
           PERMISSION_CATALOG = [];
           DASHBOARD_DATA = {};
@@ -1705,7 +1708,8 @@
           });
         }
         const availableRoles = ROLE_DEFINITIONS
-          .filter(role => can('roles.manage') || role.permissions.every(permission => can(permission)))
+          .filter(role => (role.name !== 'Owner' || IS_SUPER_ADMIN) &&
+            (can('roles.manage') || role.permissions.every(permission => can(permission))))
           .map(role => role.name);
         if (d && !availableRoles.includes(d.role)) availableRoles.push(d.role);
         return openForm({
@@ -1899,6 +1903,7 @@
         if (!u) {
           settingsLoaded = false;
           CURRENT_PERMISSIONS = [];
+          IS_SUPER_ADMIN = false;
           ROLE_DEFINITIONS = [];
           PERMISSION_CATALOG = [];
           DASHBOARD_DATA = {};
