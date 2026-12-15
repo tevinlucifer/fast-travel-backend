@@ -192,6 +192,7 @@ app.post('/api/verify-otp', async (req, res) => {
 });
 
 app.get('/api/settings', requireStaff, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
     await refreshSettingsStore();
     return res.status(200).json({ success: true, settings: settingsStore });
@@ -202,6 +203,7 @@ app.get('/api/settings', requireStaff, async (req, res) => {
 });
 
 app.post('/api/settings', requireStaff, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
     await refreshSettingsStore();
     const newSettings = req.body || {};
