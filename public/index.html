@@ -136,6 +136,15 @@
       .fg { align-items: end; }
       .ac { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
       #merr { color: #f87171; font-size: 13px; margin-top: 10px; }
+      .role-editor { width: min(760px,100%); }
+      .role-editor>#role-name { margin-top: 8px; }
+      .role-permission-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-top: 16px; }
+      .role-permission-group { min-width: 0; border: 1px solid var(--ln); border-radius: 12px; padding: 10px 12px; }
+      .role-permission-group legend { padding: 0 6px; font-size: 13px; font-weight: 700; }
+      .role-permission-group label { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; }
+      .role-permission-group input { width: auto; margin: 0; }
+      #role-error { color: #f87171; font-size: 13px; margin-top: 10px; }
+      @media(max-width:600px) { .role-permission-list { grid-template-columns: 1fr; } }
       .seg { display: flex; gap: 10px; }
       .seg label { flex: 1; }
       .seg input { display: none; }
@@ -324,6 +333,7 @@
       .request-actions { display: flex; flex-direction: column; align-items: center; gap: 3px; }
       .request-actions .btn.s { padding: 5px 12px; line-height: 1.2; }
       .request-contact-links { display: flex; align-items: center; justify-content: center; gap: 5px; }
+      .booking-actions { display: grid; gap: 8px; margin-top: 16px; }
       tbody tr:nth-child(odd) { background: var(--odd); }
       tbody tr { transition: background .18s ease; }
       tbody tr:hover { background: rgba(255,255,255,.06); }
@@ -1160,6 +1170,11 @@
         if (value !== null && value !== undefined) CFG[key] = value;
       });
       let settingsLoaded = false;
+      let CURRENT_PERMISSIONS = [];
+      let ROLE_DEFINITIONS = [];
+      let PERMISSION_CATALOG = [];
+      let DASHBOARD_DATA = {};
+      const can = permission => CURRENT_PERMISSIONS.includes(permission);
       let FLEET = [], DR = [];
       let US = [];
 
@@ -1208,9 +1223,45 @@
 
       async function load() {
         try {
-          const s = await api('/settings');
-          mergeSettings(s.settings);
-          [BK, DR, FLEET, US] = (await Promise.all([api('/bookings'), api('/drivers'), api('/fleet'), api('/users')])).map(r => r.bookings || r.drivers || r.fleet || r.users);
+          const me = await api('/me');
+          CURRENT_PERMISSIONS = me.permissions || [];
+          BK = [];
+          DR = [];
+          FLEET = [];
+          US = [];
+          DASHBOARD_DATA = {};
+          const requests = [];
+          if (can('settings.view')) {
+            requests.push(api('/settings').then(r => mergeSettings(r.settings)));
+          } else if (['bookings.view', 'reports.view', 'analytics.view'].some(can)) {
+            requests.push(api('/operational-config').then(r => mergeSettings(r.settings)));
+          }
+          if (['bookings.view', 'reports.view', 'analytics.view'].some(can)) {
+            requests.push(api('/bookings').then(r => { BK = r.bookings || []; }));
+          }
+          if (['drivers.view', 'bookings.assign'].some(can)) {
+            requests.push(api('/drivers').then(r => { DR = r.drivers || []; }));
+          }
+          if (['fleet.view', 'bookings.assign'].some(can)) {
+            requests.push(api('/fleet').then(r => { FLEET = r.fleet || []; }));
+          }
+          if (can('users.view')) requests.push(api('/users').then(r => { US = r.users || []; }));
+          if (can('dashboard.view')) requests.push(api('/dashboard').then(r => {
+            DASHBOARD_DATA = r.dashboard || {};
+            if (DASHBOARD_DATA.settings?.currency) CFG.currency = DASHBOARD_DATA.settings.currency;
+          }));
+          if (['roles.manage', 'users.create', 'users.edit'].some(can)) {
+            requests.push(api('/roles').then(r => {
+              ROLE_DEFINITIONS = r.roles || [];
+              PERMISSION_CATALOG = r.permissions || [];
+            }));
+          } else {
+            ROLE_DEFINITIONS = [];
+            PERMISSION_CATALOG = [];
+          }
+          const results = await Promise.allSettled(requests);
+          const failedRequest = results.find(result => result.status === 'rejected');
+          if (failedRequest) throw failedRequest.reason;
           PAYS.splice(0, PAYS.length, ...String(CFG.paymentMethods || 'Cash,Card,Online transfer').split(',').map(v => v.trim()).filter(Boolean));
           if (settingsLoaded) route(true);
           else {
@@ -1219,6 +1270,19 @@
           }
         } catch (e) {
           console.warn(e);
+          CURRENT_PERMISSIONS = [];
+          ROLE_DEFINITIONS = [];
+          PERMISSION_CATALOG = [];
+          DASHBOARD_DATA = {};
+          CFG = { currency: 'LKR' };
+          BK = [];
+          DR = [];
+          FLEET = [];
+          US = [];
+          settingsLoaded = true;
+          if (auth.currentUser) {
+            $('#app').innerHTML = `<div class="cd glass-card"><h2>Unable to load your access</h2><p>${E(e.message)}</p><button class="btn glass-btn" id="retry-load">Retry</button></div>`;
+          }
         }
       }
 
@@ -1262,7 +1326,7 @@
       const rangeTxt = () => !RF.from && !RF.to ? 'Showing all dates' : `Showing ${RF.from ? fdt(RF.from) : 'the start'} to ${RF.to ? fdt(RF.to) : 'today'}`;
       const inR = b => (!RF.from || (b.date || '') >= RF.from) && (!RF.to || (b.date || '') <= RF.to);
       const RFBAR = () => `<div class="rf"><label>From<input type="date" id="rfF" value="${RF.from}"></label><label>To<input type="date" id="rfT" value="${RF.to}"></label><button class="btn s" id="rfA">Apply</button><div class="rfp">${Object.entries(RP).map(([k, v]) => `<button class="btn o s ${RF.p == k ? 'on' : ''}" data-rp="${k}">${v[0]}</button>`).join('')}</div><p class="rfe" id="rfE"></p><p class="rft">${rangeTxt()}</p></div>`;
-      const RH = (t, s) => head(t, s, '<button class="btn o" onclick="print()">Print</button><button class="btn" id="ex">Export</button>');
+      const RH = (t, s) => head(t, s, `${can('reports.print') ? '<button class="btn o" onclick="print()">Print</button>' : ''}${can('reports.export') ? '<button class="btn" id="ex">Export</button>' : ''}`);
       const SB = x => `<div class="st"><small>${x[0]}</small><b>${x[1]}</b></div>`;
       const trw = c => `<tr>${c.map(x => `<td>${x}</td>`).join('')}</tr>`;
       const gtr = c => `<tr class="grp">${c.map(x => `<td>${x}</td>`).join('')}</tr>`;
@@ -1286,6 +1350,10 @@
         get LKR() { return LKR; },
         get BK() { return BK; },
         get CFG() { return CFG; },
+        get DASHBOARD() { return DASHBOARD_DATA; },
+        get ROLES() { return ROLE_DEFINITIONS; },
+        get PERMISSION_CATALOG() { return PERMISSION_CATALOG; },
+        get can() { return can; },
         get FLEET() { return FLEET; },
         get DR() { return DR; },
         get US() { return US; },
@@ -1326,7 +1394,18 @@
       );
 
       const NAV = [['Dashboard', 'dash'], ['Bookings', 'bookings'], ['Fleet', 'fleet'], ['Drivers', 'drivers'], ['Reports', 'reports'], ['Analytics', 'analytics'], ['Users', 'users'], ['Settings', 'settings']];
-      const GRP = { new: 'bookings', accepted: 'bookings', rejected: 'bookings', history: 'bookings', booking: 'bookings', report: 'reports', sales: 'reports', paymode: 'reports', driverrep: 'reports', customer: 'reports' };
+      const GRP = { new: 'bookings', accepted: 'bookings', rejected: 'bookings', history: 'bookings', booking: 'bookings', report: 'reports', sales: 'reports', paymode: 'reports', driverrep: 'reports', customer: 'reports', roles: 'users' };
+      const PAGE_PERMISSION = {
+        dash: 'dashboard.view',
+        bookings: 'bookings.view', new: 'bookings.view', accepted: 'bookings.view',
+        rejected: 'bookings.view', history: 'bookings.view', booking: 'bookings.view',
+        fleet: 'fleet.view', drivers: 'drivers.view',
+        reports: 'reports.view', report: 'reports.view', sales: 'reports.view',
+        paymode: 'reports.view', driverrep: 'reports.view', customer: 'reports.view',
+        analytics: 'analytics.view', users: 'users.view', roles: 'roles.manage',
+        settings: 'settings.view'
+      };
+      const usersModuleAccess = () => ['users.view', 'users.create', 'users.edit', 'users.delete', 'roles.manage'].some(can);
 
       const routeFromUrl = () => {
         const hash = location.hash.slice(1);
@@ -1340,11 +1419,21 @@
         if (soft && [...document.querySelectorAll('#app input,#app select')].some(i => i.value !== i.defaultValue)) return;
         let [r, a] = routeFromUrl().split('/');
         if (!V[r]) r = 'dash';
+        const defaultPath = !location.hash && ['', '/'].includes(location.pathname.replace(/\/+$/, ''));
+        if (r === 'dash' && defaultPath && !can(PAGE_PERMISSION.dash)) {
+          const firstAllowed = NAV.find(item => can(`${item[1]}.view`) || (item[1] === 'users' && usersModuleAccess()));
+          if (firstAllowed) {
+            r = firstAllowed[1];
+            history.replaceState(null, '', `/${r}`);
+          }
+        }
         const on = GRP[r] || r;
         $('#q').placeholder = `Search ${(SC[r] || SC.dash).t}…`;
-        $('#nv').innerHTML = NAV.map(n => `<a href="/${n[1]}" class="${n[1] == on ? 'on' : ''}" title="${n[0]}">${IC[n[1]]}<span>${n[0]}</span></a>`).join('');
+        $('#nv').innerHTML = NAV.filter(n => can(`${n[1]}.view`) || (n[1] === 'users' && usersModuleAccess())).map(n => `<a href="/${n[1]}" class="${n[1] == on ? 'on' : ''}" title="${n[0]}">${IC[n[1]]}<span>${n[0]}</span></a>`).join('');
         $('#bell').classList.toggle('dot', by('New').length > 0);
-        $('#app').innerHTML = V[r](a);
+        $('#app').innerHTML = (can(PAGE_PERMISSION[r]) || (r === 'users' && usersModuleAccess()))
+          ? V[r](a)
+          : '<div class="cd glass-card"><h2>Access restricted</h2><p class="sub">Your role does not have permission to view this module.</p></div>';
       }
 
       let STACK = [];
@@ -1393,7 +1482,7 @@
       });
       $('#bk').onclick = () => history.back();
 
-      const SC = { dash: { t: 'dashboard', k: '', p: 1 }, bookings: { t: 'bookings', k: 'b', p: 1 }, new: { t: 'new requests', k: 'b', s: 'New' }, accepted: { t: 'accepted trips', k: 'b', s: 'Accepted' }, rejected: { t: 'rejected requests', k: 'b', s: 'Rejected' }, history: { t: 'bookings', k: 'b' }, booking: { t: 'bookings', k: 'b' }, report: { t: 'bookings', k: 'b' }, sales: { t: 'bookings', k: 'b' }, paymode: { t: 'bookings', k: 'b' }, driverrep: { t: 'drivers', k: 'd' }, customer: { t: 'bookings', k: 'b' }, reports: { t: 'reports', k: 'r' }, analytics: { t: 'bookings', k: 'b' }, fleet: { t: 'vehicles', k: 'v' }, drivers: { t: 'drivers', k: 'd' }, users: { t: 'users', k: 'u' }, settings: { t: 'settings', k: 's' } };
+      const SC = { dash: { t: 'dashboard', k: '', p: 1 }, bookings: { t: 'bookings', k: 'b', p: 1 }, new: { t: 'new requests', k: 'b', s: 'New' }, accepted: { t: 'accepted trips', k: 'b', s: 'Accepted' }, rejected: { t: 'rejected requests', k: 'b', s: 'Rejected' }, history: { t: 'bookings', k: 'b' }, booking: { t: 'bookings', k: 'b' }, report: { t: 'bookings', k: 'b' }, sales: { t: 'bookings', k: 'b' }, paymode: { t: 'bookings', k: 'b' }, driverrep: { t: 'drivers', k: 'd' }, customer: { t: 'bookings', k: 'b' }, reports: { t: 'reports', k: 'r' }, analytics: { t: 'bookings', k: 'b' }, fleet: { t: 'vehicles', k: 'v' }, drivers: { t: 'drivers', k: 'd' }, users: { t: 'users', k: 'u' }, roles: { t: 'roles', k: '' }, settings: { t: 'settings', k: 's' } };
       const TILES = { dash: [['Bookings', 'New, accepted and rejected requests', 'bookings'], ['New requests', 'Waiting for a decision', 'new'], ['Accepted', 'Confirmed trips', 'accepted'], ['Revenue', 'Accepted bookings total', 'analytics'], ['Acceptance rate', 'Accepted vs rejected', 'analytics'], ['Fleet', 'Vehicles', 'fleet'], ['Vehicles available', 'Fleet size', 'fleet'], ['Payments', 'Revenue and reports', 'reports'], ['Reports', 'Booking report and more', 'reports'], ['Analytics', 'Trends and revenue', 'analytics'], ['Drivers', 'Availability and details', 'drivers'], ['Drivers available', 'Live driver availability', 'drivers'], ['Users', 'Accounts and roles', 'users'], ['Settings', 'Rules, rates and vehicle categories', 'settings']], bookings: [['New requests', 'Waiting for a decision', 'new'], ['Accepted', 'Confirmed trips', 'accepted'], ['Rejected', 'Declined requests', 'rejected'], ['Completed and cancelled', 'Finished and cancelled trips', 'history'], ['Needs attention', 'Requests waiting over 2 hours', 'bookings']] };
       const SETS = [['minNotice', 'Minimum notice (hrs)'], ['maxDuration', 'Maximum duration (days)'], ['buffer', 'Buffer between trips (min)'], ['grace', 'No-show grace (min)'], ['rateSedan', 'Sedan rate per km'], ['rateKDH', 'KDH rate per km'], ['rateHatch', 'Hatch rate per km'], ['rateSUV', 'SUV rate per km']];
       const REPS = ['Booking report', 'Sales report', 'Payment mode summary', 'Cash and flow', 'Refund report', 'Driver report', 'Vehicle utilisation', 'Customer report'];
@@ -1464,8 +1553,55 @@
         m.querySelector('input,select').focus();
       }
 
+      function openRoleForm(role) {
+        if (!can('roles.manage')) return;
+        const m = document.createElement('div');
+        const close = () => { m.remove(); removeEventListener('keydown', onEscape); };
+        const onEscape = event => { if (event.key === 'Escape') close(); };
+        const selected = new Set(role?.permissions || []);
+        const groups = {};
+        PERMISSION_CATALOG.forEach(permission => {
+          (groups[permission.module] ||= []).push(permission);
+        });
+        const permissions = Object.entries(groups).map(([module, entries]) =>
+          `<fieldset class="role-permission-group"><legend>${E(module)}</legend>${entries.map(permission =>
+            `<label><input type="checkbox" data-role-permission="${E(permission.key)}" ${selected.has(permission.key) ? 'checked' : ''}><span>${E(permission.label)}</span></label>`
+          ).join('')}</fieldset>`
+        ).join('');
+        m.className = 'mo';
+        m.innerHTML = `<div class="mb role-editor">
+          <h3>${role ? `Edit ${E(role.name)} permissions` : 'Create role'}</h3>
+          ${role?.builtIn ? '<p class="sub">This built-in role cannot be deleted.</p>' : ''}
+          <p class="sub">Action permissions automatically include the module access required to use them.</p>
+          ${role ? '' : '<label>Role name<input id="role-name" class="glass-input" maxlength="40" autocomplete="off"></label>'}
+          <div class="role-permission-list">${permissions}</div>
+          <p id="role-error" role="alert"></p>
+          <div class="ac"><button class="btn o" type="button" id="role-cancel">Cancel</button><button class="btn" type="button" id="role-save">Save role</button></div>
+        </div>`;
+        document.body.appendChild(m);
+        addEventListener('keydown', onEscape);
+        m.onclick = event => { if (event.target === m || event.target.id === 'role-cancel') close(); };
+        m.querySelector('#role-save').onclick = async () => {
+          const name = role ? role.name : m.querySelector('#role-name').value.trim();
+          const selectedPermissions = [...m.querySelectorAll('[data-role-permission]:checked')].map(input => input.dataset.rolePermission);
+          const path = role ? `/roles/${encodeURIComponent(role.name)}` : '/roles';
+          try {
+            await api(path, {
+              method: role ? 'PATCH' : 'POST',
+              body: JSON.stringify({ name, permissions: selectedPermissions })
+            });
+            close();
+            await load();
+            route(false);
+          } catch (error) {
+            m.querySelector('#role-error').textContent = error.message;
+          }
+        };
+        m.querySelector('#role-name')?.focus();
+      }
+
       const save = (p, id, b) => api(id ? `${p}/${id}` : p, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(b) });
-      const openDr = d => openForm({ title: d ? 'Edit driver' : 'Driver details', data: d, save: d ? 'Save changes' : 'Save driver', fields: [{ k: 'firstName', l: 'First name', r: 1 }, { k: 'lastName', l: 'Last name' }, { k: 'phone', l: 'Phone number', t: 'tel', r: 1 }, { k: 'email', l: 'Email', t: 'email' }, { k: 'nic', l: 'NIC No' }, { k: 'license', l: 'Driving licence' }, { k: 'address', l: 'Address', w: 1 }, { k: 'city', l: 'City (district)', t: 'select', o: DIST, ph: 'Select district' }, { k: 'vehicleType', l: 'Vehicle type', t: 'select', o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }], seg: { title: 'Availability', k: 'status', def: 'Available', o: [['Available', '', 'stAvailable'], ['Unavailable', '', 'stUnavailable'], ['On trip', '', 'stOntrip']] }, onSave: b => save('/drivers', d?.id, b) });
+      const openDr = d => openForm({ title: d ? 'Edit driver' : 'Driver details', data: d, save: d ? 'Save changes' : 'Save driver', fields: [{ k: 'firstName', l: 'First name', r: 1 }, { k: 'lastName', l: 'Last name' }, { k: 'phone', l: 'Phone number', t: 'tel', r: 1 }, { k: 'email', l: 'Email', t: 'email' }, { k: 'nic', l: 'NIC No' }, { k: 'license', l: 'Driving licence' }, { k: 'address', l: 'Address', w: 1 }, { k: 'city', l: 'City (district)', t: 'select', o: DIST, ph: 'Select district' }, { k: 'vehicleType', l: 'Vehicle type', t: 'select', o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }], seg: can('drivers.status') ? { title: 'Availability', k: 'status', def: 'Available', o: [['Available', '', 'stAvailable'], ['Unavailable', '', 'stUnavailable'], ['On trip', '', 'stOntrip']] } : undefined, onSave: b => save('/drivers', d?.id, b) });
       const openVe = d => openForm({ title: d ? 'Edit vehicle' : 'Vehicle details', data: d, save: d ? 'Save changes' : 'Save vehicle', fields: [{ k: 'name', l: 'Vehicle name', r: 1 }, { k: 'model', l: 'Vehicle model', r: 1 }, { k: 'plate', l: 'Number plate', r: 1 }, { k: 'type', l: 'Vehicle type', t: 'select', r: 1, o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }, { k: 'color', l: 'Vehicle colour' }, { k: 'seats', l: 'Vehicle seats', t: 'number' }], seg: { title: 'Air conditioning', k: 'ac', def: 'A/C', nb: 1, o: [['A/C'], ['Non A/C']] }, onSave: b => save('/fleet', d?.id, b) });
       const createUs = async (b, password) => {
         const credential = await createUserWithEmailAndPassword(userAuth, b.email, password);
@@ -1478,11 +1614,46 @@
           await signOut(userAuth);
         }
       };
-      const openUs = d => openForm({ title: d ? 'Edit user' : 'User details', data: d, passwords: !d, save: d ? 'Save changes' : 'Create user', fields: [{ k: 'name', l: 'Full name', r: 1 }, { k: 'email', l: 'Email', t: 'email', r: 1 }, { k: 'phone', l: 'Phone', t: 'tel' }, { k: 'role', l: 'Role', t: 'select', r: 1, o: ['Owner', 'Dispatcher', 'Driver', 'Accountant'], ph: 'Select role' }], seg: { title: 'Status', k: 'status', def: 'Active', o: [['Active', '', 'stAvailable'], ['Inactive', '', 'stUnavailable']] }, onSave: (b, password) => d ? save('/users', d.id, b) : createUs(b, password) });
+      const openUs = d => {
+        const availableRoles = ROLE_DEFINITIONS
+          .filter(role => can('roles.manage') || role.permissions.every(permission => can(permission)))
+          .map(role => role.name);
+        if (d && !availableRoles.includes(d.role)) availableRoles.push(d.role);
+        return openForm({
+          title: d ? 'Edit user' : 'User details',
+          data: d,
+          passwords: !d,
+          save: d ? 'Save changes' : 'Create user',
+          fields: [
+            { k: 'name', l: 'Full name', r: 1 },
+            { k: 'email', l: 'Email', t: 'email', r: 1 },
+            { k: 'phone', l: 'Phone', t: 'tel' },
+            { k: 'role', l: 'Role', t: 'select', r: 1, o: availableRoles, ph: 'Select role' },
+          ],
+          seg: { title: 'Status', k: 'status', def: 'Active', o: [['Active', '', 'stAvailable'], ['Inactive', '', 'stUnavailable']] },
+          onSave: (b, password) => d ? save('/users', d.id, b) : createUs(b, password),
+        });
+      };
       const patch = (id, body) => api(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }).then(load).catch(e => alert(e.message));
+      const bookingEdits = () => {
+        const updates = {};
+        if (can('bookings.assign')) {
+          updates.driver = $('#dr')?.value || '';
+          updates.driverId = ((DR.find(driver => driver.name === updates.driver)) || {}).id || '';
+          updates.vehicle = $('#ve')?.value || '';
+        }
+        if (can('bookings.edit')) {
+          updates.payment = $('#pm')?.value || '';
+          updates.fare = $('#fa')?.value || '';
+          updates.distanceKm = $('#dist')?.value || '';
+          updates.waitingHours = $('#waitHrs')?.value || '';
+        }
+        return updates;
+      };
 
       document.addEventListener('click', e => {
         const t = e.target;
+        if (t.id === 'retry-load') return load();
         if (t.dataset.quote) {
           const booking = BK.find(item => item.id == t.dataset.quote);
           const distanceText = $('#dist').value;
@@ -1507,9 +1678,9 @@
           return;
         }
         if (t.dataset.acc)
-          return patch(t.dataset.acc, { status: 'Accepted', driver: $('#dr').value, driverId: ((DR.find(d => d.name == $('#dr').value)) || {}).id || '', vehicle: $('#ve').value, payment: $('#pm').value, fare: $('#fa').value, distanceKm: $('#dist').value, waitingHours: $('#waitHrs').value });
+          return patch(t.dataset.acc, { status: 'Accepted', ...bookingEdits() });
         if (t.dataset.sv)
-          return api(`/bookings/${encodeURIComponent(t.dataset.sv)}`, { method: 'PATCH', body: JSON.stringify({ driver: $('#dr').value, driverId: ((DR.find(d => d.name == $('#dr').value)) || {}).id || '', vehicle: $('#ve').value, payment: $('#pm').value, fare: $('#fa').value, distanceKm: $('#dist').value, waitingHours: $('#waitHrs').value }) }).then(() => { alert('Saved'); load(); }).catch(e => alert(e.message));
+          return api(`/bookings/${encodeURIComponent(t.dataset.sv)}`, { method: 'PATCH', body: JSON.stringify(bookingEdits()) }).then(() => { alert('Saved'); load(); }).catch(e => alert(e.message));
         if (t.dataset.done)
           return confirm('Mark this trip as completed?') && patch(t.dataset.done, { status: 'Completed' });
         if (t.dataset.noshow)
@@ -1521,6 +1692,13 @@
         if (t.dataset.dec) {
           const r = prompt('Reason for declining?');
           return r && patch(t.dataset.dec, { status: 'Rejected', reason: r });
+        }
+        if (t.dataset.roleNew !== undefined) return openRoleForm();
+        if (t.dataset.roleEdit) return openRoleForm(ROLE_DEFINITIONS.find(role => role.name === t.dataset.roleEdit));
+        if (t.dataset.roleDelete) {
+          if (!confirm(`Delete the ${t.dataset.roleDelete} role?`)) return;
+          return api(`/roles/${encodeURIComponent(t.dataset.roleDelete)}`, { method: 'DELETE' })
+            .then(load).catch(error => alert(error.message));
         }
         if (t.id == 'addDr') return openDr();
         if (t.dataset.edd) return openDr(DR.find(x => x.id == t.dataset.edd));
@@ -1625,12 +1803,24 @@
         $('#login').classList.toggle('hidden', !!u);
         document.querySelector('.tsw.fx').classList.toggle('hidden', !!u);
         $('#shell').classList.toggle('hidden', !u);
-        if (!u) settingsLoaded = false;
+        if (!u) {
+          settingsLoaded = false;
+          CURRENT_PERMISSIONS = [];
+          ROLE_DEFINITIONS = [];
+          PERMISSION_CATALOG = [];
+          DASHBOARD_DATA = {};
+          CFG = { currency: 'LKR' };
+          BK = [];
+          DR = [];
+          FLEET = [];
+          US = [];
+        }
         if (u) {
           STACK = [currentLocation()];
           syncBack();
           $('#un').textContent = u.displayName || u.email;
           $('#av').textContent = (u.displayName || u.email || '?')[0].toUpperCase();
+          $('#app').innerHTML = '<div class="cd glass-card"><p>Loading your access…</p></div>';
           load();
         }
       });

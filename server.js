@@ -191,22 +191,46 @@ app.post('/api/verify-otp', async (req, res) => {
   }
 });
 
-app.get('/api/settings', requireStaff, async (req, res) => {
+app.get('/api/settings', requireStaff, requirePermission('settings.view'), async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
     await refreshSettingsStore();
-    return res.status(200).json({ success: true, settings: settingsStore });
+    const { roles, ...settings } = settingsStore;
+    return res.status(200).json({ success: true, settings });
   } catch (err) {
     console.error('Error fetching settings:', err);
     return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Settings storage is unavailable.' });
   }
 });
 
-app.post('/api/settings', requireStaff, async (req, res) => {
+app.get('/api/operational-config', requireStaff, requireAnyPermission('bookings.view', 'reports.view', 'analytics.view'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await refreshSettingsStore();
+    const keys = [
+      'onlineBookings', 'maintenanceMode', 'minNotice', 'maxDuration', 'buffer', 'grace',
+      'maxPassengers', 'airportSameDayHours', 'cancelFee48', 'cancelFee24',
+      'cancelFeeUnder24', 'baseFare', 'minimumFare', 'rateSedan', 'rateKDH', 'rateSUV',
+      'rateHatch', 'airportSurcharge', 'nightSurcharge', 'waitingCharge', 'bookingFee',
+      'taxPercent', 'depositPercent', 'currency', 'paymentMethods', 'vehicleOccupancyLimits',
+      'vehicleCounts', 'driverAvailabilityRules', 'statusNotifications',
+    ];
+    const settings = Object.fromEntries(keys.filter(key => key in settingsStore).map(key => [key, settingsStore[key]]));
+    return res.json({ success: true, settings });
+  } catch (err) {
+    console.error('Error fetching operational configuration:', err);
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Operational configuration is unavailable.' });
+  }
+});
+
+app.post('/api/settings', requireStaff, requirePermission('settings.edit'), async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
     await refreshSettingsStore();
     const newSettings = req.body || {};
+    if (Object.prototype.hasOwnProperty.call(newSettings, 'roles')) {
+      return res.status(400).json({ success: false, message: 'Manage roles through the Roles page.' });
+    }
     const booleanKeys = [
       'onlineBookings', 'maintenanceMode', 'flightRequired', 'nationalityRequired',
       'passengerFieldRequired', 'statusNotifications', 'customRequestHandling',
@@ -423,27 +447,317 @@ const refreshBookingsStore = async () => {
   bookingsStore.splice(0, bookingsStore.length, ...result.rows.map(row => row.data));
   return bookingsStore;
 };
+const refreshUsersStore = async () => {
+  ensureVercelDatabase();
+  if (!pool || !pgReady) return db.users;
+  const result = await pool.query('select data from backoffice.users order by seq');
+  db.users.splice(0, db.users.length, ...result.rows.map(row => row.data));
+  return db.users;
+};
+const refreshCollectionStore = async collection => {
+  ensureVercelDatabase();
+  if (!COLLECTIONS.includes(collection)) throw new Error('Unknown data collection.');
+  if (!pool || !pgReady) return db[collection];
+  const result = await pool.query(`select data from backoffice.${collection} order by seq`);
+  db[collection].splice(0, db[collection].length, ...result.rows.map(row => row.data));
+  return db[collection];
+};
 const rateLimit = new Map();
 
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || 'AIzaSyAHaToGc7F2vlQt6bDXRMMHjnqRf4OANfc';
+const SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'tevingampalage29@gmail.com').trim().toLowerCase();
+const PERMISSION_CATALOG = [
+  { key: 'dashboard.view', module: 'Dashboard', label: 'View dashboard' },
+  { key: 'bookings.view', module: 'Bookings', label: 'View bookings' },
+  { key: 'bookings.accept', module: 'Bookings', label: 'Accept bookings' },
+  { key: 'bookings.decline', module: 'Bookings', label: 'Decline bookings' },
+  { key: 'bookings.assign', module: 'Bookings', label: 'Assign drivers and vehicles' },
+  { key: 'bookings.edit', module: 'Bookings', label: 'Edit fare and payment' },
+  { key: 'bookings.complete', module: 'Bookings', label: 'Complete trips' },
+  { key: 'bookings.cancel', module: 'Bookings', label: 'Cancel trips' },
+  { key: 'bookings.noShow', module: 'Bookings', label: 'Mark no-shows' },
+  { key: 'fleet.view', module: 'Fleet', label: 'View fleet' },
+  { key: 'fleet.create', module: 'Fleet', label: 'Add vehicles' },
+  { key: 'fleet.edit', module: 'Fleet', label: 'Edit vehicles' },
+  { key: 'fleet.delete', module: 'Fleet', label: 'Remove vehicles' },
+  { key: 'drivers.view', module: 'Drivers', label: 'View drivers' },
+  { key: 'drivers.create', module: 'Drivers', label: 'Add drivers' },
+  { key: 'drivers.edit', module: 'Drivers', label: 'Edit drivers' },
+  { key: 'drivers.status', module: 'Drivers', label: 'Change driver availability' },
+  { key: 'drivers.delete', module: 'Drivers', label: 'Remove drivers' },
+  { key: 'reports.view', module: 'Reports', label: 'View reports' },
+  { key: 'reports.export', module: 'Reports', label: 'Export reports' },
+  { key: 'reports.print', module: 'Reports', label: 'Print reports' },
+  { key: 'analytics.view', module: 'Analytics', label: 'View analytics' },
+  { key: 'users.view', module: 'Users', label: 'View users' },
+  { key: 'users.create', module: 'Users', label: 'Add users' },
+  { key: 'users.edit', module: 'Users', label: 'Edit users' },
+  { key: 'users.delete', module: 'Users', label: 'Remove users' },
+  { key: 'settings.view', module: 'Settings', label: 'View settings' },
+  { key: 'settings.edit', module: 'Settings', label: 'Edit settings' },
+  { key: 'roles.manage', module: 'Users', label: 'Create and manage roles' },
+];
+const ALL_PERMISSIONS = PERMISSION_CATALOG.map(permission => permission.key);
+const BUILTIN_ROLE_PERMISSIONS = {
+  Owner: ALL_PERMISSIONS,
+  Dispatcher: [
+    'dashboard.view', 'bookings.view', 'bookings.accept', 'bookings.decline',
+    'bookings.assign', 'bookings.edit', 'bookings.complete', 'bookings.cancel',
+    'bookings.noShow', 'fleet.view', 'drivers.view',
+  ],
+  Driver: ['drivers.view'],
+  Accountant: [
+    'dashboard.view', 'bookings.view', 'reports.view', 'reports.export', 'reports.print',
+    'analytics.view',
+  ],
+};
+const builtinRoleNames = Object.keys(BUILTIN_ROLE_PERMISSIONS);
+const roleNames = () => [...new Set([...builtinRoleNames, ...Object.keys(settingsStore.roles || {})])];
+const permissionViewDependencies = {
+  'bookings.accept': 'bookings.view',
+  'bookings.decline': 'bookings.view',
+  'bookings.assign': 'bookings.view',
+  'bookings.edit': 'bookings.view',
+  'bookings.complete': 'bookings.view',
+  'bookings.cancel': 'bookings.view',
+  'bookings.noShow': 'bookings.view',
+  'fleet.create': 'fleet.view',
+  'fleet.edit': 'fleet.view',
+  'fleet.delete': 'fleet.view',
+  'drivers.create': 'drivers.view',
+  'drivers.edit': 'drivers.view',
+  'drivers.status': 'drivers.view',
+  'drivers.delete': 'drivers.view',
+  'reports.export': 'reports.view',
+  'reports.print': 'reports.view',
+  'users.edit': 'users.view',
+  'users.delete': 'users.view',
+  'settings.edit': 'settings.view',
+};
+const normalizePermissions = permissions => {
+  const selected = new Set(permissions.filter(permission => ALL_PERMISSIONS.includes(permission)));
+  Object.entries(permissionViewDependencies).forEach(([permission, viewPermission]) => {
+    if (selected.has(permission)) selected.add(viewPermission);
+  });
+  return [...selected];
+};
+const permissionsForRole = role => {
+  if (role === 'Owner') return ALL_PERMISSIONS;
+  const configured = settingsStore.roles?.[role];
+  if (Array.isArray(configured)) return normalizePermissions(configured);
+  return BUILTIN_ROLE_PERMISSIONS[role] || [];
+};
+const hasPermission = (req, permission) => req.permissions?.includes(permission) === true;
 
 async function requireStaff(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    if (!token) return res.status(401).json({ success: false, message: 'Missing auth token.' });
+    const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+    if (!match) return res.status(401).json({ success: false, message: 'Missing auth token.' });
     const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_API_KEY}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: token }),
+      body: JSON.stringify({ idToken: match[1] }),
     });
     if (!r.ok) return res.status(401).json({ success: false, message: 'Invalid or expired token.' });
     const data = await r.json();
-    req.user = data.users?.[0];
+    const identity = data.users?.[0];
+    const email = String(identity?.email || '').trim().toLowerCase();
+    if (!identity || !email) return res.status(401).json({ success: false, message: 'Account identity is unavailable.' });
+    await refreshUsersStore();
+    await refreshSettingsStore();
+    const superAdmin = email === SUPER_ADMIN_EMAIL;
+    const staffUser = db.users.find(user => String(user.email || '').trim().toLowerCase() === email);
+    if (!superAdmin && (!staffUser || staffUser.status !== 'Active')) {
+      return res.status(403).json({ success: false, message: 'Your account does not have active staff access.' });
+    }
+    const role = superAdmin ? 'Owner' : staffUser.role;
+    req.user = identity;
+    req.staffUser = staffUser;
+    req.staffRole = role;
+    req.isSuperAdmin = superAdmin;
+    req.permissions = superAdmin ? ALL_PERMISSIONS : permissionsForRole(role);
     return next();
   } catch (err) {
-    return res.status(500).json({ success: false, message: 'Auth check failed.' });
+    console.error('Auth check failed:', err);
+    return res.status(503).json({ success: false, message: 'Staff authorization is temporarily unavailable.' });
   }
 }
+
+function requirePermission(permission) {
+  return (req, res, next) => {
+    if (!hasPermission(req, permission)) {
+      return res.status(403).json({ success: false, message: `Permission required: ${permission}.` });
+    }
+    return next();
+  };
+}
+function requireAnyPermission(...permissions) {
+  return (req, res, next) => {
+    if (!permissions.some(permission => hasPermission(req, permission))) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to access this resource.' });
+    }
+    return next();
+  };
+}
+const persistRoleSettings = async roles => {
+  const updatedSettings = { ...settingsStore, roles };
+  if (process.env.VERCEL) {
+    if (!pool || !pgReady) throw new Error('Persistent settings storage is unavailable.');
+    await pool.query(
+      `insert into backoffice.settings (id, data) values ('main', $1)
+       on conflict (id) do update set data = excluded.data`,
+      [JSON.stringify(updatedSettings)]
+    );
+  } else {
+    const previousSettings = settingsStore;
+    settingsStore = updatedSettings;
+    db.settings = updatedSettings;
+    if (!saveDb()) {
+      settingsStore = previousSettings;
+      db.settings = previousSettings;
+      throw new Error('Role permissions could not be saved to the local database file.');
+    }
+  }
+  settingsStore = updatedSettings;
+  db.settings = updatedSettings;
+  return updatedSettings;
+};
+const validPermissionList = permissions => {
+  if (!Array.isArray(permissions) ||
+      !permissions.every(permission => typeof permission === 'string' && ALL_PERMISSIONS.includes(permission))) {
+    return null;
+  }
+  return normalizePermissions(permissions);
+};
+
+app.get('/api/me', requireStaff, (req, res) => res.json({
+  success: true,
+  role: req.staffRole,
+  permissions: req.permissions,
+  isSuperAdmin: req.isSuperAdmin,
+}));
+
+app.get('/api/dashboard', requireStaff, requirePermission('dashboard.view'), async (req, res) => {
+  try {
+    const [bookings, drivers, fleet, users] = await Promise.all([
+      refreshBookingsStore(),
+      refreshCollectionStore('drivers'),
+      refreshCollectionStore('fleet'),
+      refreshUsersStore(),
+    ]);
+    const byStatus = status => bookings.filter(booking => booking.status === status);
+    const accepted = byStatus('Accepted');
+    const rejectedCount = byStatus('Rejected').length;
+    const acceptedCount = accepted.length;
+    const total = bookings.length;
+    const recent = [...bookings]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 5)
+      .map(booking => ({
+        id: booking.id,
+        pickup: booking.pickup,
+        dropoff: booking.dropoff,
+        createdAt: booking.createdAt,
+        ...(hasPermission(req, 'bookings.view') ? { name: booking.name } : {}),
+        date: booking.date,
+        time: booking.time,
+        fare: booking.fare,
+        status: booking.status,
+      }));
+    return res.json({
+      success: true,
+      dashboard: {
+        newCount: byStatus('New').length,
+        acceptedCount,
+        rejectedCount,
+        noShowCount: byStatus('No-show').length,
+        total,
+        acceptedRevenue: accepted.reduce((sum, booking) => sum + (Number(booking.fare) || 0), 0),
+        acceptanceRate: acceptedCount + rejectedCount
+          ? Math.round(100 * acceptedCount / (acceptedCount + rejectedCount))
+          : 0,
+        recent,
+        availableDrivers: drivers.filter(driver => driver.status === 'Available').length,
+        driverCount: drivers.length,
+        vehicleCount: fleet.length,
+        userCount: users.length,
+        settings: {
+          currency: settingsStore.currency,
+          maintenanceMode: settingsStore.maintenanceMode,
+          onlineBookings: settingsStore.onlineBookings,
+        },
+      },
+    });
+  } catch (err) {
+    console.error('Error fetching dashboard data:', err);
+    return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Dashboard data is unavailable.' });
+  }
+});
+
+app.get('/api/roles', requireStaff, requireAnyPermission('roles.manage', 'users.create', 'users.edit'), (req, res) => {
+  const roles = roleNames().map(name => ({
+    name,
+    permissions: permissionsForRole(name),
+    builtIn: builtinRoleNames.includes(name),
+    locked: name === 'Owner',
+  }));
+  return res.json({ success: true, roles, permissions: PERMISSION_CATALOG });
+});
+
+app.post('/api/roles', requireStaff, requirePermission('roles.manage'), async (req, res) => {
+  const name = clean(req.body?.name, 40);
+  const permissions = validPermissionList(req.body?.permissions);
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u.test(name)) {
+    return res.status(400).json({ success: false, message: 'Role names must be 1–40 letters, numbers, spaces, underscores, or hyphens.' });
+  }
+  if (!permissions) return res.status(400).json({ success: false, message: 'Choose valid role permissions.' });
+  if (roleNames().some(role => role.toLowerCase() === name.toLowerCase())) {
+    return res.status(409).json({ success: false, message: 'A role with this name already exists.' });
+  }
+  try {
+    const roles = { ...(settingsStore.roles || {}), [name]: permissions };
+    await persistRoleSettings(roles);
+    return res.status(201).json({ success: true, role: { name, permissions, builtIn: false, locked: false } });
+  } catch (err) {
+    console.error('Error creating role:', err);
+    return res.status(503).json({ success: false, message: err.message || 'Role could not be saved.' });
+  }
+});
+
+app.patch('/api/roles/:name', requireStaff, requirePermission('roles.manage'), async (req, res) => {
+  const name = roleNames().find(role => role.toLowerCase() === req.params.name.toLowerCase());
+  const permissions = validPermissionList(req.body?.permissions);
+  if (!name) return res.status(404).json({ success: false, message: 'Role not found.' });
+  if (name === 'Owner') return res.status(403).json({ success: false, message: 'The Owner role always has full access.' });
+  if (!permissions) return res.status(400).json({ success: false, message: 'Choose valid role permissions.' });
+  try {
+    const roles = { ...(settingsStore.roles || {}), [name]: permissions };
+    await persistRoleSettings(roles);
+    return res.json({ success: true, role: { name, permissions, builtIn: builtinRoleNames.includes(name), locked: false } });
+  } catch (err) {
+    console.error('Error updating role:', err);
+    return res.status(503).json({ success: false, message: err.message || 'Role could not be saved.' });
+  }
+});
+
+app.delete('/api/roles/:name', requireStaff, requirePermission('roles.manage'), async (req, res) => {
+  const name = roleNames().find(role => role.toLowerCase() === req.params.name.toLowerCase());
+  if (!name) return res.status(404).json({ success: false, message: 'Role not found.' });
+  if (builtinRoleNames.includes(name)) return res.status(403).json({ success: false, message: 'Built-in roles cannot be deleted.' });
+  if (db.users.some(user => user.role === name)) {
+    return res.status(409).json({ success: false, message: 'Reassign users with this role before deleting it.' });
+  }
+  try {
+    const roles = { ...(settingsStore.roles || {}) };
+    delete roles[name];
+    await persistRoleSettings(roles);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting role:', err);
+    return res.status(503).json({ success: false, message: err.message || 'Role could not be deleted.' });
+  }
+});
 
 const clean = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const isISODate = (value) => {
@@ -820,17 +1134,21 @@ app.post('/api/bookings', async (req, res) => {
   }
 });
 
-app.get('/api/bookings', requireStaff, async (req, res) => {
+app.get('/api/bookings', requireStaff, requireAnyPermission('bookings.view', 'reports.view', 'analytics.view'), async (req, res) => {
   try {
     await refreshBookingsStore();
-    return res.status(200).json({ success: true, bookings: bookingsStore });
+    const canViewBookingDetails = hasPermission(req, 'bookings.view') || hasPermission(req, 'reports.view');
+    const bookings = canViewBookingDetails
+      ? bookingsStore
+      : bookingsStore.map(({ createdAt, dropoff, fare, status }) => ({ createdAt, dropoff, fare, status }));
+    return res.status(200).json({ success: true, bookings });
   } catch (err) {
     console.error('Error fetching bookings:', err);
     return res.status(process.env.VERCEL ? 503 : 500).json({ success: false, message: 'Booking storage is unavailable.' });
   }
 });
 
-app.patch('/api/bookings/:id', requireStaff, async (req, res) => {
+app.patch('/api/bookings/:id', requireStaff, requirePermission('bookings.view'), async (req, res) => {
   try {
     await refreshSettingsStore();
     await refreshBookingsStore();
@@ -843,6 +1161,21 @@ app.patch('/api/bookings/:id', requireStaff, async (req, res) => {
   const previousBooking = { ...b };
   const { status, driver, vehicle, reason, payment, driverId, fare, distanceKm, waitingHours } = req.body || {};
   const prevStatus = b.status;
+  const statusPermissions = {
+    New: 'bookings.edit',
+    Accepted: 'bookings.accept',
+    Rejected: 'bookings.decline',
+    Completed: 'bookings.complete',
+    Cancelled: 'bookings.cancel',
+    'No-show': 'bookings.noShow',
+  };
+  const neededPermissions = [];
+  if (status !== undefined && status !== prevStatus) neededPermissions.push(statusPermissions[status]);
+  if (driver !== undefined || vehicle !== undefined || driverId !== undefined) neededPermissions.push('bookings.assign');
+  if (payment !== undefined || fare !== undefined || distanceKm !== undefined || waitingHours !== undefined) neededPermissions.push('bookings.edit');
+  if (neededPermissions.some(permission => !hasPermission(req, permission))) {
+    return res.status(403).json({ success: false, message: 'You do not have permission to make one or more requested booking changes.' });
+  }
   const paymentTypes = String(settingsStore.paymentMethods || PAYMENT_TYPES.join(',')).split(',').map(type => type.trim()).filter(Boolean);
   if (payment !== undefined && payment !== '' && !paymentTypes.includes(payment)) {
     return res.status(400).json({ success: false, message: 'Invalid payment type.' });
@@ -1023,19 +1356,35 @@ db.drivers.forEach(d => {
   if (d.firstName === undefined) { const [f, ...r] = (d.name || '').split(' '); d.firstName = f || ''; d.lastName = r.join(' '); }
 });
 
-app.get('/api/drivers', requireStaff, (req, res) => res.json({ success: true, drivers: db.drivers }));
-app.post('/api/drivers', requireStaff, (req, res) => {
+app.get('/api/drivers', requireStaff, requireAnyPermission('drivers.view', 'bookings.assign'), (req, res) => res.json({ success: true, drivers: db.drivers }));
+app.post('/api/drivers', requireStaff, requirePermission('drivers.view'), requirePermission('drivers.create'), (req, res) => {
   const body = req.body || {};
+  if (body.status !== undefined && !hasPermission(req, 'drivers.status')) {
+    return res.status(403).json({ success: false, message: 'Permission required: drivers.status.' });
+  }
+  if (body.status !== undefined && !DRIVER_STATUS.includes(body.status)) {
+    return res.status(400).json({ success: false, message: 'Invalid status.' });
+  }
   if (body.vehicleType && !VEHICLE_TYPES.includes(body.vehicleType)) return res.status(400).json({ success: false, message: 'Invalid vehicle type.' });
   const f = driverFields(body);
   if (!f.firstName || !f.phone) return res.status(400).json({ success: false, message: 'First name and phone number are required.' });
   if (f.email && !/^\S+@\S+\.\S+$/.test(f.email)) return res.status(400).json({ success: false, message: 'Invalid email address.' });
-  const status = DRIVER_STATUS.includes(req.body?.status) ? req.body.status : 'Available';
+  const status = body.status || 'Available';
   const d = { id: 'DR-' + Date.now().toString(36).toUpperCase(), ...f, name: `${f.firstName} ${f.lastName}`.trim(), status, updatedAt: new Date().toISOString() };
   db.drivers.push(d); saveDb();
   res.status(201).json({ success: true, driver: d });
 });
-app.patch('/api/drivers/:id', requireStaff, (req, res) => {
+app.patch('/api/drivers/:id', requireStaff, requirePermission('drivers.view'), (req, res, next) => {
+  const body = req.body || {};
+  const hasEditableFields = ['firstName', 'lastName', 'phone', 'email', 'nic', 'license', 'address', 'city', 'vehicleType'].some(key => body[key] !== undefined);
+  if (hasEditableFields && !hasPermission(req, 'drivers.edit')) {
+    return res.status(403).json({ success: false, message: 'Permission required: drivers.edit.' });
+  }
+  if (body.status !== undefined && !hasPermission(req, 'drivers.status')) {
+    return res.status(403).json({ success: false, message: 'Permission required: drivers.status.' });
+  }
+  return next();
+}, (req, res) => {
   const d = db.drivers.find(x => x.id === req.params.id);
   if (!d) return res.status(404).json({ success: false, message: 'Driver not found.' });
   const body = req.body || {};
@@ -1058,7 +1407,7 @@ app.patch('/api/drivers/:id', requireStaff, (req, res) => {
   saveDb();
   res.json({ success: true, driver: d });
 });
-app.delete('/api/drivers/:id', requireStaff, (req, res) => {
+app.delete('/api/drivers/:id', requireStaff, requirePermission('drivers.view'), requirePermission('drivers.delete'), (req, res) => {
   db.drivers = db.drivers.filter(x => x.id !== req.params.id); saveDb();
   res.json({ success: true });
 });
@@ -1072,8 +1421,8 @@ const vehicleError = (f) => {
   const miss = [['name', 'Vehicle name'], ['model', 'Vehicle model'], ['plate', 'Number plate'], ['type', 'Vehicle type']].filter(([k]) => !f[k]).map(([, l]) => l);
   return miss.length ? `${miss.join(', ')} ${miss.length > 1 ? 'are' : 'is'} required.` : '';
 };
-app.get('/api/fleet', requireStaff, (req, res) => res.json({ success: true, fleet: db.fleet }));
-app.post('/api/fleet', requireStaff, (req, res) => {
+app.get('/api/fleet', requireStaff, requireAnyPermission('fleet.view', 'bookings.assign'), (req, res) => res.json({ success: true, fleet: db.fleet }));
+app.post('/api/fleet', requireStaff, requirePermission('fleet.view'), requirePermission('fleet.create'), (req, res) => {
   const f = vehicleFields(req.body || {});
   const err = vehicleError(f);
   if (err) return res.status(400).json({ success: false, message: err });
@@ -1081,7 +1430,7 @@ app.post('/api/fleet', requireStaff, (req, res) => {
   db.fleet.push(v); saveDb();
   res.status(201).json({ success: true, vehicle: v });
 });
-app.patch('/api/fleet/:id', requireStaff, (req, res) => {
+app.patch('/api/fleet/:id', requireStaff, requirePermission('fleet.view'), requirePermission('fleet.edit'), (req, res) => {
   const v = db.fleet.find(x => x.id === req.params.id);
   if (!v) return res.status(404).json({ success: false, message: 'Vehicle not found.' });
   const f = vehicleFields({ ...v, ...(req.body || {}) });
@@ -1090,42 +1439,77 @@ app.patch('/api/fleet/:id', requireStaff, (req, res) => {
   Object.assign(v, f); saveDb();
   res.json({ success: true, vehicle: v });
 });
-app.delete('/api/fleet/:id', requireStaff, (req, res) => {
+app.delete('/api/fleet/:id', requireStaff, requirePermission('fleet.view'), requirePermission('fleet.delete'), (req, res) => {
   db.fleet = db.fleet.filter(x => x.id !== req.params.id); saveDb();
   res.json({ success: true });
 });
 
-const USER_ROLES = ['Owner', 'Dispatcher', 'Driver', 'Accountant'];
 const userFields = (src) => ({
   name: clean(src.name, 80), email: clean(src.email, 120).toLowerCase(), phone: clean(src.phone, 30),
-  role: USER_ROLES.includes(src.role) ? src.role : '', status: src.status === 'Inactive' ? 'Inactive' : 'Active',
+  role: roleNames().includes(src.role) ? src.role : '', status: src.status === 'Inactive' ? 'Inactive' : 'Active',
 });
 const userError = (f) => {
   if (!f.name || !f.email || !f.role) return 'Full name, email and role are required.';
   if (!/^\S+@\S+\.\S+$/.test(f.email)) return 'Invalid email address.';
   return '';
 };
-app.get('/api/users', requireStaff, (req, res) => res.json({ success: true, users: db.users }));
-app.post('/api/users', requireStaff, (req, res) => {
+app.get('/api/users', requireStaff, requirePermission('users.view'), (req, res) => res.json({
+  success: true,
+  users: db.users.map(user => String(user.email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL
+    ? { ...user, role: 'Owner', status: 'Active', protected: true }
+    : user),
+}));
+app.post('/api/users', requireStaff, requirePermission('users.create'), (req, res) => {
   const f = userFields(req.body || {});
   const err = userError(f);
   if (err) return res.status(400).json({ success: false, message: err });
+  if (f.email === SUPER_ADMIN_EMAIL) return res.status(409).json({ success: false, message: 'The full-access administrator account is already reserved.' });
+  if (f.role === 'Owner' && !req.isSuperAdmin) {
+    return res.status(403).json({ success: false, message: 'Only the protected administrator can assign the Owner role.' });
+  }
+  if (!req.isSuperAdmin && !hasPermission(req, 'roles.manage') && !permissionsForRole(f.role).every(permission => hasPermission(req, permission))) {
+    return res.status(403).json({ success: false, message: 'You cannot assign a role with permissions you do not have.' });
+  }
   if (db.users.some(u => u.email === f.email)) return res.status(400).json({ success: false, message: 'A user with this email already exists.' });
   const u = { id: 'US-' + Date.now().toString(36).toUpperCase(), ...f, createdAt: new Date().toISOString() };
   db.users.push(u); saveDb();
   res.status(201).json({ success: true, user: u });
 });
-app.patch('/api/users/:id', requireStaff, (req, res) => {
+app.patch('/api/users/:id', requireStaff, requirePermission('users.edit'), (req, res) => {
   const u = db.users.find(x => x.id === req.params.id);
   if (!u) return res.status(404).json({ success: false, message: 'User not found.' });
+  if (String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
+    return res.status(403).json({ success: false, message: 'The full-access administrator account cannot be changed here.' });
+  }
+  const isSelf = String(u.email || '').trim().toLowerCase() === String(req.user.email || '').trim().toLowerCase();
+  if (isSelf && (req.body?.role !== undefined && req.body.role !== u.role ||
+      req.body?.status !== undefined && req.body.status !== u.status ||
+      req.body?.email !== undefined && clean(req.body.email, 120).toLowerCase() !== String(u.email || '').trim().toLowerCase())) {
+    return res.status(403).json({ success: false, message: 'You cannot change your own email, role, or access status.' });
+  }
   const f = userFields({ ...u, ...(req.body || {}) });
   const err = userError(f);
   if (err) return res.status(400).json({ success: false, message: err });
+  if (f.role !== u.role) {
+    if (f.role === 'Owner' && !req.isSuperAdmin) {
+      return res.status(403).json({ success: false, message: 'Only the protected administrator can assign the Owner role.' });
+    }
+    if (!req.isSuperAdmin && !hasPermission(req, 'roles.manage') && !permissionsForRole(f.role).every(permission => hasPermission(req, permission))) {
+      return res.status(403).json({ success: false, message: 'You cannot assign a role with permissions you do not have.' });
+    }
+  }
   if (db.users.some(x => x.id !== u.id && x.email === f.email)) return res.status(400).json({ success: false, message: 'A user with this email already exists.' });
   Object.assign(u, f); saveDb();
   res.json({ success: true, user: u });
 });
-app.delete('/api/users/:id', requireStaff, (req, res) => {
+app.delete('/api/users/:id', requireStaff, requirePermission('users.delete'), (req, res) => {
+  const user = db.users.find(x => x.id === req.params.id);
+  if (user && String(user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
+    return res.status(403).json({ success: false, message: 'The full-access administrator account cannot be removed.' });
+  }
+  if (user && String(user.email || '').trim().toLowerCase() === String(req.user.email || '').trim().toLowerCase()) {
+    return res.status(403).json({ success: false, message: 'You cannot remove your own account.' });
+  }
   db.users = db.users.filter(x => x.id !== req.params.id); saveDb();
   res.json({ success: true });
 });
