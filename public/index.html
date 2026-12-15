@@ -51,18 +51,17 @@
       .mo { position: fixed; inset: 0; background: rgba(6,8,13,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
       .save-status {
         position: fixed;
-        top: 22px;
-        left: 50%;
-        transform: translateX(-50%);
+        top: 112px;
+        right: 140px;
         z-index: 30;
-        width: min(760px, calc(100vw - 32px));
+        width: min(380px, calc(100vw - 300px));
         display: grid;
-        grid-template-columns: 48px 1fr auto;
-        gap: 16px;
+        grid-template-columns: 34px 1fr;
+        gap: 9px;
         align-items: start;
-        padding: 22px 24px;
+        padding: 12px 14px;
         border: 1px solid rgba(255,255,255,.18);
-        border-radius: 18px;
+        border-radius: 14px;
         background: rgba(248,250,252,.96);
         color: #172033;
         box-shadow: 0 18px 48px rgba(0,0,0,.28);
@@ -70,35 +69,39 @@
         -webkit-backdrop-filter: blur(18px);
       }
       [data-theme=dark] .save-status { background: rgba(24,29,40,.96); color: #f4f6fb; border-color: rgba(255,255,255,.16); }
+      .save-status, .save-status button { font-size: 12px; }
       .save-status-icon {
-        width: 42px;
-        height: 42px;
+        width: 34px;
+        height: 34px;
         border-radius: 50%;
         display: grid;
         place-items: center;
-        font-size: 24px;
+        font-size: 18px;
         font-weight: 800;
         color: #fff;
       }
       .save-status.saved .save-status-icon { background: #22b573; }
       .save-status.error .save-status-icon { background: #f97316; }
-      .save-status h3 { margin: 2px 0 6px; font-size: 18px; }
-      .save-status p { color: #64748b; font-size: 14px; line-height: 1.45; }
+      .save-status h3 { margin: 1px 0 3px; font-size: 12px; }
+      .save-status p { color: #64748b; font-size: 12px; line-height: 1.35; }
       [data-theme=dark] .save-status p { color: rgba(244,246,251,.68); }
       .save-status-actions { grid-column: 2/-1; display: flex; align-items: center; gap: 10px; margin-top: 2px; }
       .save-status-actions .status-badge {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 7px 10px;
+        padding: 5px 8px;
         border-radius: 8px;
         background: #dcfce7;
         color: #15803d;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 700;
       }
       .save-status.error .status-badge { background: #fff1e7; color: #c95a12; }
       .save-status-actions button { cursor: pointer; }
+      @media(max-width:900px) {
+        .save-status { left: 16px; right: 16px; width: auto; }
+      }
       @media(max-width:600px) {
         .save-status { grid-template-columns: 40px 1fr; padding: 18px; }
         .save-status-actions { grid-column: 1/-1; flex-wrap: wrap; }
