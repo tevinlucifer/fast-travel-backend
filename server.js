@@ -653,10 +653,12 @@ app.post('/api/bookings', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Waiting hours must be a non-negative number.' });
     }
 
+    const createdAt = new Date().toISOString();
     const booking = {
       id: 'BK-' + Date.now().toString(36).toUpperCase(),
       status: settingsStore.bookingConfirmation === 'Automatic' ? 'Accepted' : 'New',
-      createdAt: new Date().toISOString(),
+      createdAt,
+      statusChangedAt: createdAt,
       pickup: clean(b.pickup),
       dropoff: clean(b.dropoff),
       date: clean(b.date, 20),
@@ -929,6 +931,7 @@ app.patch('/api/bookings/:id', requireStaff, async (req, res) => {
   if (parsedWaitingHours !== undefined && (!Number.isFinite(parsedWaitingHours) || parsedWaitingHours < 0)) {
     return res.status(400).json({ success: false, message: 'Waiting hours must be a non-negative number.' });
   }
+  if (status !== undefined && status !== prevStatus) b.statusChangedAt = new Date().toISOString();
   if (status !== undefined) b.status = status;
   if (driver !== undefined) b.driver = clean(driver, 60);
   if (vehicle !== undefined) b.vehicle = clean(vehicle, 60);

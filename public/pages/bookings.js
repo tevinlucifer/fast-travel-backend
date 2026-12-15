@@ -3,11 +3,16 @@ export default function createBookingsPage(ctx) {
     bookings() {
       const { by, head, tile, bd, E, CFG } = ctx;
       const old = by('New').filter(booking => Date.now() - new Date(booking.createdAt) > 2 * 36e5);
+      const recentStatusCount = status => by(status).filter(booking => {
+        const statusAt = Date.parse(booking.statusChangedAt || booking.createdAt);
+        const age = Date.now() - statusAt;
+        return Number.isFinite(statusAt) && age >= 0 && age < 24 * 60 * 60 * 1000;
+      }).length;
       const noShows = by('No-show').length;
       const bookingStatus = CFG.maintenanceMode ? 'Maintenance mode' : CFG.onlineBookings === false ? 'Online bookings paused' : 'Online bookings open';
       return head('Bookings', 'Review requests from the website and manage confirmed trips') +
         `<div class="cd glass-card"><div class="row"><h4>Booking controls</h4>${bd(bookingStatus, CFG.maintenanceMode || CFG.onlineBookings === false ? 'no' : 'ok')}</div><p>Minimum notice: ${E(CFG.minNotice ?? 0)} hours · Maximum trip: ${E(CFG.maxDuration ?? 0)} days · Passenger limit: ${E(CFG.maxPassengers ?? 0)}</p><p>Airport notice: ${E(CFG.airportSameDayHours ?? 0)} hours · Buffer: ${E(CFG.buffer ?? 0)} minutes · No-show grace: ${E(CFG.grace ?? 0)} minutes</p></div>` +
-        `<div class="g g4">${tile('New requests', '<big>' + by('New').length + '</big>', 'new', 'glass-lift')}${tile('Accepted', '<big>' + by('Accepted').length + '</big>', 'accepted', 'green glass-lift')}${tile('Rejected', '<big>' + by('Rejected').length + '</big>', 'rejected', 'red glass-lift')}${tile('Completed / cancelled', '<big>' + (by('Completed').length + by('Cancelled').length) + '</big>', 'history', 'glass-lift')}${tile('No-shows', '<big>' + noShows + '</big>', 'history', 'red glass-lift')}</div><div class="cd glass-card"><h4>Needs attention</h4>${old.map(booking => `<p>${bd('Waiting 2h+')} ${E(booking.id)} ${E(booking.name)} · ${E(booking.pickup)} to ${E(booking.dropoff)}</p>`).join('') || '<p>Nothing waiting.</p>'}</div>`;
+        `<div class="g g4">${tile('New requests', '<big>' + by('New').length + '</big>', 'new', 'glass-lift')}${tile('Accepted', '<big>' + recentStatusCount('Accepted') + '</big>', 'accepted', 'green glass-lift')}${tile('Rejected', '<big>' + recentStatusCount('Rejected') + '</big>', 'rejected', 'red glass-lift')}${tile('Completed / cancelled', '<big>' + (recentStatusCount('Completed') + recentStatusCount('Cancelled')) + '</big>', 'history', 'glass-lift')}${tile('No-shows', '<big>' + noShows + '</big>', 'history', 'red glass-lift')}</div><div class="cd glass-card"><h4>Needs attention</h4>${old.map(booking => `<p>${bd('Waiting 2h+')} ${E(booking.id)} ${E(booking.name)} · ${E(booking.pickup)} to ${E(booking.dropoff)}</p>`).join('') || '<p>Nothing waiting.</p>'}</div>`;
     },
     new() {
       const { head, T, by, E, when, LKR } = ctx;
