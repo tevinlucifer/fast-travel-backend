@@ -1479,7 +1479,16 @@ app.patch('/api/users/:id', requireStaff, requirePermission('users.edit'), (req,
   const u = db.users.find(x => x.id === req.params.id);
   if (!u) return res.status(404).json({ success: false, message: 'User not found.' });
   if (String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL) {
-    return res.status(403).json({ success: false, message: 'The full-access administrator account cannot be changed here.' });
+    const body = req.body || {};
+    if (Object.keys(body).some(key => !['name', 'phone'].includes(key))) {
+      return res.status(403).json({ success: false, message: 'Only the administrator name and phone number can be changed.' });
+    }
+    const name = body.name === undefined ? u.name : clean(body.name, 80);
+    if (!name) return res.status(400).json({ success: false, message: 'Full name is required.' });
+    u.name = name;
+    if (body.phone !== undefined) u.phone = clean(body.phone, 30);
+    saveDb();
+    return res.json({ success: true, user: { ...u, role: 'Owner', status: 'Active', protected: true } });
   }
   const isSelf = String(u.email || '').trim().toLowerCase() === String(req.user.email || '').trim().toLowerCase();
   if (isSelf && (req.body?.role !== undefined && req.body.role !== u.role ||

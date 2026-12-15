@@ -134,6 +134,11 @@
       .fg i { color: #f87171; font-style: normal; }
       .fg label>input, .fg label>select { width: 100%; }
       .fg { align-items: end; }
+      .password-input-wrap { position: relative; display: flex; align-items: center; }
+      .password-input-wrap>input { width: 100%; padding-right: 46px; }
+      .password-toggle { position: absolute; right: 7px; display: grid; place-items: center; padding: 7px; border: 0; border-radius: 8px; background: transparent; color: var(--mut); cursor: pointer; }
+      .password-toggle:hover { color: var(--ink); background: rgba(255,255,255,.08); }
+      .password-toggle svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
       .ac { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
       #merr { color: #f87171; font-size: 13px; margin-top: 10px; }
       .role-editor { width: min(760px,100%); }
@@ -255,11 +260,13 @@
       [data-theme=light] input, [data-theme=light] select, [data-theme=light] textarea { background: rgba(255,255,255,.74); border-color: rgba(15,23,42,.12); }
       input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(59,130,246,.75); background: rgba(255,255,255,.11); }
       .btn { border: 1px solid rgba(255,255,255,.22); border-radius: 14px; padding: 11px 20px; font-weight: 600; cursor: pointer; color: #fff; background: rgba(59,130,246,.82); backdrop-filter: blur(12px); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.25); transition: transform .18s ease, filter .18s ease, box-shadow .18s ease; }
-      .btn:hover { transform: translateY(-2px); filter: brightness(1.07); }
+      .btn:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.07); }
+      .btn:disabled { opacity: .45; cursor: not-allowed; }
       .btn.o { background: rgba(255,255,255,.08); color: var(--ink); border: 1px solid var(--ln); box-shadow: none; }
       .btn.g { background: rgba(16,185,129,.82); }
       .btn.r { background: rgba(239,68,68,.82); }
       .btn.s { padding: 6px 14px; font-size: 13px; border-radius: 12px; }
+      .delete-icon { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
       #err { color: #f87171; font-size: 13px; margin-top: 10px; }
       h1.t { font-size: 24px; font-weight: 700; }
       .sub { color: var(--mut); font-size: 14px; margin: 4px 0 16px; }
@@ -1527,12 +1534,26 @@
 
       function openForm(c) {
         const d = c.data || {}, m = document.createElement('div'), x = () => { m.remove(); removeEventListener('keydown', esc); }, esc = e => e.key == 'Escape' && x(), sg = c.seg;
+        const eyeIcon = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+        const eyeOffIcon = '<svg viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a14.8 14.8 0 0 1-3.1 3.8M6.2 6.2C3.6 8 2 12 2 12s3.6 7 10 7c1.4 0 2.7-.3 3.8-.8"/></svg>';
         m.className = 'mo';
         const fld = f => `<label${f.w ? ' class="w"' : ''}><span>${f.l}${f.r ? ' <i>*</i>' : ''}</span>${f.t == 'select' ? `<select id="f_${f.k}"><option value="">${f.ph || 'Select'}</option>${f.o.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${E(a)}" ${a == d[f.k] ? 'selected' : ''}>${E(b)}</option>`; }).join('')}</select>` : `<input id="f_${f.k}" type="${f.t || 'text'}" value="${E(d[f.k] ?? '')}">`}</label>`;
-        m.innerHTML = `<div class="mb"><h3>${c.title}</h3><div class="fg">${c.fields.map(fld).join('')}${c.passwords ? `<label><span>Password <i>*</i></span><input id="f_password" type="password" minlength="6" autocomplete="new-password"></label><label><span>Confirm password <i>*</i></span><input id="f_passwordConfirm" type="password" minlength="6" autocomplete="new-password"></label>` : ''}</div>${sg ? `<h3>${sg.title}</h3><div class="seg ${sg.nb ? 'nb' : ''}">${sg.o.map(o => `<label class="${o[2] || ''}"><input type="radio" name="f_seg" value="${E(o[0])}" ${(d[sg.k] || sg.def) == o[0] ? 'checked' : ''}><span>${o[1] || o[0]}</span></label>`).join('')}</div>` : ''}<p id="merr"></p><div class="ac"><button class="btn o" id="mc">Cancel</button><button class="btn" id="ms">${c.save}</button></div></div>`;
+        m.innerHTML = `<div class="mb"><h3>${c.title}</h3><div class="fg">${c.fields.map(fld).join('')}${c.passwords ? `<label><span>Password <i>*</i></span><div class="password-input-wrap"><input id="f_password" type="password" minlength="6" autocomplete="new-password"><button type="button" class="password-toggle" data-toggle-password="f_password" data-password-name="password" aria-label="Show password" aria-pressed="false" title="Show password">${eyeIcon}</button></div></label><label><span>Confirm password <i>*</i></span><div class="password-input-wrap"><input id="f_passwordConfirm" type="password" minlength="6" autocomplete="new-password"><button type="button" class="password-toggle" data-toggle-password="f_passwordConfirm" data-password-name="confirm password" aria-label="Show confirm password" aria-pressed="false" title="Show confirm password">${eyeIcon}</button></div></label>` : ''}</div>${sg ? `<h3>${sg.title}</h3><div class="seg ${sg.nb ? 'nb' : ''}">${sg.o.map(o => `<label class="${o[2] || ''}"><input type="radio" name="f_seg" value="${E(o[0])}" ${(d[sg.k] || sg.def) == o[0] ? 'checked' : ''}><span>${o[1] || o[0]}</span></label>`).join('')}</div>` : ''}<p id="merr"></p><div class="ac"><button class="btn o" id="mc">Cancel</button><button class="btn" id="ms">${c.save}</button></div></div>`;
         document.body.appendChild(m);
         addEventListener('keydown', esc);
-        m.onclick = e => { if (e.target == m || e.target.id == 'mc') x(); };
+        m.onclick = e => {
+          if (e.target == m || e.target.id == 'mc') return x();
+          const toggle = e.target.closest('[data-toggle-password]');
+          if (!toggle) return;
+          const input = m.querySelector(`#${toggle.dataset.togglePassword}`);
+          const showing = input.type === 'password';
+          input.type = showing ? 'text' : 'password';
+          const label = `${showing ? 'Hide' : 'Show'} ${toggle.dataset.passwordName}`;
+          toggle.setAttribute('aria-label', label);
+          toggle.setAttribute('aria-pressed', String(showing));
+          toggle.title = label;
+          toggle.innerHTML = showing ? eyeOffIcon : eyeIcon;
+        };
         m.querySelector('#ms').onclick = async () => {
           const b = {};
           c.fields.forEach(f => b[f.k] = m.querySelector(`#f_${f.k}`).value.trim());
@@ -1615,6 +1636,18 @@
         }
       };
       const openUs = d => {
+        if (d?.protected) {
+          return openForm({
+            title: 'Edit administrator details',
+            data: d,
+            save: 'Save changes',
+            fields: [
+              { k: 'name', l: 'Full name', r: 1 },
+              { k: 'phone', l: 'Phone', t: 'tel' },
+            ],
+            onSave: b => save('/users', d.id, b),
+          });
+        }
         const availableRoles = ROLE_DEFINITIONS
           .filter(role => can('roles.manage') || role.permissions.every(permission => can(permission)))
           .map(role => role.name);
@@ -1696,7 +1729,7 @@
         if (t.dataset.roleNew !== undefined) return openRoleForm();
         if (t.dataset.roleEdit) return openRoleForm(ROLE_DEFINITIONS.find(role => role.name === t.dataset.roleEdit));
         if (t.dataset.roleDelete) {
-          if (!confirm(`Delete the ${t.dataset.roleDelete} role?`)) return;
+          if (!confirm(`Delete the custom role "${t.dataset.roleDelete}"? Users assigned to it must be reassigned first. This cannot be undone.`)) return;
           return api(`/roles/${encodeURIComponent(t.dataset.roleDelete)}`, { method: 'DELETE' })
             .then(load).catch(error => alert(error.message));
         }
@@ -1709,7 +1742,12 @@
         if (t.dataset.rmv) return confirm('Remove this vehicle?') && api(`/fleet/${t.dataset.rmv}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
         if (t.id == 'addUs') return openUs();
         if (t.dataset.edu) return openUs(US.find(x => x.id == t.dataset.edu));
-        if (t.dataset.rmu) return confirm('Remove this user?') && api(`/users/${t.dataset.rmu}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
+        if (t.dataset.rmu) {
+          const user = US.find(item => item.id === t.dataset.rmu);
+          const identity = user ? `${user.name} (${user.email})` : t.dataset.rmu;
+          if (!confirm(`Remove back-office access for ${identity}? Their Firebase sign-in account will not be deleted. This cannot be undone here.`)) return;
+          return api(`/users/${t.dataset.rmu}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
+        }
         if (t.dataset.cat) {
           const c = t.dataset.cat, cats = { Sedan: true, SUV: true, KDH: true, Hatchback: true, ...(CFG.categories || {}) };
           cats[c] = cats[c] === false;
