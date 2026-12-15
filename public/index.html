@@ -34,6 +34,9 @@
       .tsw:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35); }
       .tsw:active { transform: scale(.96); }
       .tsw .ti {
+        position: absolute;
+        left: 6px;
+        top: 6px;
         width: 26px;
         height: 26px;
         border-radius: 50%;
@@ -41,12 +44,16 @@
         place-items: center;
         background: rgba(255,255,255,.14);
         color: #ffd36b;
+        transition: transform .22s ease, color .22s ease, background-color .22s ease;
       }
       .tsw svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
       .tsw .is { display: none; }
-      [data-theme=dark] .tsw .is { display: block; }
-      [data-theme=dark] .tsw .im { display: none; }
-      [data-theme=light] .tsw .ti { color: #1e293b; }
+      [data-theme=light] .tsw .is { display: block; }
+      [data-theme=light] .tsw .im { display: none; }
+      [data-theme=light] .tsw .ti { color: #1e293b; transform: translateX(0); }
+      [data-theme=dark] .tsw .is { display: none; }
+      [data-theme=dark] .tsw .im { display: block; }
+      [data-theme=dark] .tsw .ti { color: #8ec5ff; transform: translateX(38px); }
       .tsw.fx { position: fixed; top: 18px; right: 18px; z-index: 9; }
       .mo { position: fixed; inset: 0; background: rgba(6,8,13,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
       .save-status {
@@ -944,6 +951,8 @@
         .sbx button { width: 24px; height: 24px; }
         .sp { display: none; }
         .tsw:not(.fx) { width: 36px; height: 36px; }
+        .tsw:not(.fx) .ti { width: 24px; height: 24px; top: 5px; left: 5px; }
+        [data-theme=dark] .tsw:not(.fx) .ti { transform: translateX(2px); }
         .usr { width: 36px; height: 36px; justify-content: center; margin: 0; padding: 2px; }
         .usr>span { display: none; }
         #av { width: 28px; height: 28px; }
@@ -1145,6 +1154,7 @@
       const mergeSettings = settings => Object.entries(settings || {}).forEach(([key, value]) => {
         if (value !== null && value !== undefined) CFG[key] = value;
       });
+      let settingsLoaded = false;
       let FLEET = [], DR = [];
       let US = [];
 
@@ -1167,9 +1177,6 @@
         status.setAttribute('role', saved ? 'status' : 'alert');
         status.setAttribute('aria-live', 'polite');
         const title = saved ? 'Saved' : 'Not Saved';
-        const detail = saved
-          ? (options.reason || 'Changes saved successfully.')
-          : (options.reason || 'The changes could not be saved.');
         const count = Number(options.count || 0);
         const countText = saved
           ? `${count} update${count === 1 ? '' : 's'} saved and synced`
@@ -1178,7 +1185,7 @@
           <div class="save-status-icon" aria-hidden="true">${saved ? '✓' : '!'}</div>
           <div>
             <h3>${title}</h3>
-            <p>${E(detail)}<br>${E(countText)}${saved ? '' : ' · Uncommitted changes detected'}</p>
+            <p>${E(countText)}</p>
           </div>
           <div class="save-status-actions">
             ${saved
@@ -1196,11 +1203,15 @@
 
       async function load() {
         try {
-          [BK, DR, FLEET, US] = (await Promise.all([api('/bookings'), api('/drivers'), api('/fleet'), api('/users')])).map(r => r.bookings || r.drivers || r.fleet || r.users);
           const s = await api('/settings');
           mergeSettings(s.settings);
+          [BK, DR, FLEET, US] = (await Promise.all([api('/bookings'), api('/drivers'), api('/fleet'), api('/users')])).map(r => r.bookings || r.drivers || r.fleet || r.users);
           PAYS.splice(0, PAYS.length, ...String(CFG.paymentMethods || 'Cash,Card,Online transfer').split(',').map(v => v.trim()).filter(Boolean));
-          route(true);
+          if (settingsLoaded) route(true);
+          else {
+            settingsLoaded = true;
+            route(false);
+          }
         } catch (e) {
           console.warn(e);
         }
@@ -1609,13 +1620,13 @@
         $('#login').classList.toggle('hidden', !!u);
         document.querySelector('.tsw.fx').classList.toggle('hidden', !!u);
         $('#shell').classList.toggle('hidden', !u);
+        if (!u) settingsLoaded = false;
         if (u) {
           STACK = [currentLocation()];
           syncBack();
           $('#un').textContent = u.displayName || u.email;
           $('#av').textContent = (u.displayName || u.email || '?')[0].toUpperCase();
           load();
-          route();
         }
       });
 
