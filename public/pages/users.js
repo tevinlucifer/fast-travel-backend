@@ -6,6 +6,7 @@ export default function createUsersPage(ctx) {
       const { US, head, T, E, bd, can } = ctx;
       const actions = [
         can('users.create') ? '<button class="btn glass-btn" id="addUs">+ Add user</button>' : '',
+        can('users.create') ? '<button class="btn o glass-btn" id="linkExistingUser">Link existing account</button>' : '',
         can('roles.manage') ? '<a class="btn o glass-btn" href="#roles">Roles</a>' : '',
       ].filter(Boolean).join('');
       const table = can('users.view')

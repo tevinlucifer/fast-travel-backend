@@ -1550,7 +1550,7 @@
         const eyeOffIcon = '<svg viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a14.8 14.8 0 0 1-3.1 3.8M6.2 6.2C3.6 8 2 12 2 12s3.6 7 10 7c1.4 0 2.7-.3 3.8-.8"/></svg>';
         m.className = 'mo';
         const fld = f => `<label${f.w ? ' class="w"' : ''}><span>${f.l}${f.r ? ' <i>*</i>' : ''}</span>${f.t == 'select' ? `<select id="f_${f.k}"><option value="">${f.ph || 'Select'}</option>${f.o.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${E(a)}" ${a == d[f.k] ? 'selected' : ''}>${E(b)}</option>`; }).join('')}</select>` : `<input id="f_${f.k}" type="${f.t || 'text'}" value="${E(d[f.k] ?? '')}">`}</label>`;
-        m.innerHTML = `<div class="mb"><h3>${c.title}</h3><div class="fg">${c.fields.map(fld).join('')}${c.passwords ? `<label><span>Password <i>*</i></span><div class="password-input-wrap"><input id="f_password" type="password" minlength="6" autocomplete="new-password"><button type="button" class="password-toggle" data-toggle-password="f_password" data-password-name="password" aria-label="Show password" aria-pressed="false" title="Show password">${eyeIcon}</button></div></label><label><span>Confirm password <i>*</i></span><div class="password-input-wrap"><input id="f_passwordConfirm" type="password" minlength="6" autocomplete="new-password"><button type="button" class="password-toggle" data-toggle-password="f_passwordConfirm" data-password-name="confirm password" aria-label="Show confirm password" aria-pressed="false" title="Show confirm password">${eyeIcon}</button></div></label>` : ''}</div>${sg ? `<h3>${sg.title}</h3><div class="seg ${sg.nb ? 'nb' : ''}">${sg.o.map(o => `<label class="${o[2] || ''}"><input type="radio" name="f_seg" value="${E(o[0])}" ${(d[sg.k] || sg.def) == o[0] ? 'checked' : ''}><span>${o[1] || o[0]}</span></label>`).join('')}</div>` : ''}<p id="merr"></p><div class="ac"><button class="btn o" id="mc">Cancel</button><button class="btn" id="ms">${c.save}</button></div></div>`;
+        m.innerHTML = `<div class="mb"><h3>${c.title}</h3>${c.description ? `<p class="sub">${E(c.description)}</p>` : ''}<div class="fg">${c.fields.map(fld).join('')}${c.passwords ? `<label><span>Password <i>*</i></span><div class="password-input-wrap"><input id="f_password" type="password" minlength="6" autocomplete="new-password"><button type="button" class="password-toggle" data-toggle-password="f_password" data-password-name="password" aria-label="Show password" aria-pressed="false" title="Show password">${eyeIcon}</button></div></label><label><span>Confirm password <i>*</i></span><div class="password-input-wrap"><input id="f_passwordConfirm" type="password" minlength="6" autocomplete="new-password"><button type="button" class="password-toggle" data-toggle-password="f_passwordConfirm" data-password-name="confirm password" aria-label="Show confirm password" aria-pressed="false" title="Show confirm password">${eyeIcon}</button></div></label>` : ''}</div>${sg ? `<h3>${sg.title}</h3><div class="seg ${sg.nb ? 'nb' : ''}">${sg.o.map(o => `<label class="${o[2] || ''}"><input type="radio" name="f_seg" value="${E(o[0])}" ${(d[sg.k] || sg.def) == o[0] ? 'checked' : ''}><span>${o[1] || o[0]}</span></label>`).join('')}</div>` : ''}<p id="merr"></p><div class="ac"><button class="btn o" id="mc">Cancel</button><button class="btn" id="ms">${c.save}</button></div></div>`;
         document.body.appendChild(m);
         addEventListener('keydown', esc);
         m.onclick = e => {
@@ -1578,7 +1578,7 @@
           try {
             await c.onSave(b, password);
             x();
-            load();
+            await load();
           } catch (e) {
             m.querySelector('#merr').textContent = e.message;
           }
@@ -1694,7 +1694,7 @@
           await signOut(userAuth);
         }
       };
-      const openUs = d => {
+      const openUs = (d, linkExisting = false) => {
         if (d?.protected) {
           return openForm({
             title: 'Edit administrator details',
@@ -1713,10 +1713,11 @@
           .map(role => role.name);
         if (d && !availableRoles.includes(d.role)) availableRoles.push(d.role);
         return openForm({
-          title: d ? 'Edit user' : 'User details',
+          title: d ? 'Edit user' : linkExisting ? 'Link existing account' : 'User details',
+          description: linkExisting ? 'The account must already exist in Firebase Authentication. This adds it to the back-office list without changing its password.' : '',
           data: d,
-          passwords: !d,
-          save: d ? 'Save changes' : 'Create user',
+          passwords: !d && !linkExisting,
+          save: d ? 'Save changes' : linkExisting ? 'Link account' : 'Create user',
           fields: [
             { k: 'name', l: 'Full name', r: 1 },
             { k: 'email', l: 'Email', t: 'email', r: 1 },
@@ -1724,7 +1725,7 @@
             { k: 'role', l: 'Role', t: 'select', r: 1, o: availableRoles, ph: 'Select role' },
           ],
           seg: { title: 'Status', k: 'status', def: 'Active', o: [['Active', '', 'stAvailable'], ['Inactive', '', 'stUnavailable']] },
-          onSave: (b, password) => d ? save('/users', d.id, b) : createUs(b, password),
+          onSave: (b, password) => d ? save('/users', d.id, b) : linkExisting ? save('/users', null, b) : createUs(b, password),
         });
       };
       const patch = (id, body) => api(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }).then(load).catch(e => alert(e.message));
@@ -1800,6 +1801,7 @@
         if (t.dataset.edv) return openVe(FLEET.find(x => x.id == t.dataset.edv));
         if (t.dataset.rmv) return confirm('Remove this vehicle?') && api(`/fleet/${t.dataset.rmv}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
         if (t.id == 'addUs') return openUs();
+        if (t.id === 'linkExistingUser') return openUs(null, true);
         if (t.dataset.edu) return openUs(US.find(x => x.id == t.dataset.edu));
         if (t.dataset.rmu) {
           const user = US.find(item => item.id === t.dataset.rmu);
