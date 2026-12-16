@@ -2071,8 +2071,7 @@
               count: changedCount,
               reason: r.message || 'Changes saved successfully.'
             });
-            showToast('Settings saved. Refreshing the back office…', 'success', 1800);
-            setTimeout(() => location.reload(), 1200);
+            showToast('Settings saved. The website will update automatically.', 'success', 3000);
           }).catch(error => {
             saveButton.disabled = false;
             showSaveStatus('error', { count: changedCount, reason: error.message });
