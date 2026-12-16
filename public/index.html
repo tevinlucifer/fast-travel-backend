@@ -106,6 +106,38 @@
       }
       .save-status.error .status-badge { background: #fff1e7; color: #c95a12; }
       .save-status-actions button { cursor: pointer; }
+      .app-toast {
+        position: fixed;
+        top: 80px;
+        right: 24px;
+        z-index: 45;
+        width: min(420px, calc(100vw - 32px));
+        padding: 14px 18px;
+        border: 1px solid rgba(96,165,250,.55);
+        border-radius: 14px;
+        color: #eff6ff;
+        background: rgba(30,64,110,.97);
+        box-shadow: 0 16px 42px rgba(0,0,0,.32);
+        font-size: 14px;
+        line-height: 1.45;
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+      }
+      .app-toast.success { border-color: rgba(52,211,153,.55); background: rgba(6,78,59,.97); }
+      .app-toast.error { border-color: rgba(248,113,113,.65); background: rgba(127,29,29,.97); }
+      .app-toast.warning { border-color: rgba(251,191,36,.65); background: rgba(120,76,10,.97); }
+      .action-dialog { width: min(460px,100%); }
+      .action-dialog p { margin: 8px 0 16px; color: var(--mut); line-height: 1.5; white-space: pre-line; }
+      .action-dialog textarea { min-height: 90px; width: 100%; }
+      .action-dialog-error { min-height: 18px; margin: 6px 0 0 !important; color: #f87171 !important; font-size: 13px; }
+      .settings-save-floating { position: fixed; right: 30px; bottom: 26px; z-index: 15; box-shadow: 0 12px 30px rgba(0,0,0,.38); }
+      .loading-workspace { display: flex; align-items: center; gap: 12px; }
+      .loading-workspace::before { content: ""; width: 18px; height: 18px; border: 2px solid rgba(96,165,250,.35); border-top-color: #60a5fa; border-radius: 50%; animation: workspace-spin .8s linear infinite; }
+      @keyframes workspace-spin { to { transform: rotate(360deg); } }
+      @media(max-width:600px) {
+        .app-toast { top: 76px; left: 16px; right: 16px; width: auto; }
+        .settings-save-floating { right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); }
+      }
       @media(max-width:900px) {
         .save-status { left: 16px; right: 16px; width: auto; }
       }
@@ -314,6 +346,7 @@
         transition: transform .22s cubic-bezier(.22,1,.36,1), border-color .22s ease, box-shadow .22s ease;
       }
       .tile:hover { transform: translateY(-4px); border-color: rgba(255,255,255,.28); }
+      button.tile { width: 100%; text-align: left; font: inherit; }
       .tile h3 { font-size: 18px; }
       .tile p { font-size: 13px; margin-top: 16px; color: var(--mut); }
       .tile.green { border-left-color: rgba(16,185,129,.9); background: linear-gradient(155deg, rgba(16,185,129,.16), var(--card) 68%); }
@@ -1072,7 +1105,7 @@
           <span></span>
           <a href="#" id="fp" style="color:#60a5fa;text-decoration:none">Forgot password?</a>
         </div>
-        <button class="btn" style="padding:16px">Log in</button>
+        <button class="btn" id="loginSubmit" type="submit" style="padding:16px">Log in</button>
         <div id="err"></div>
         <p class="sub" style="text-align:center;margin-top:12px">Sign in with a Firebase Authentication account. Back-office user records do not set login passwords.</p>
         <p class="sub" style="text-align:center;margin-top:30px">Powered by TD World</p>
@@ -1204,6 +1237,60 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d.success) throw new Error(d.message || 'Request failed');
         return d;
+      }
+
+      let toastTimer;
+      function showToast(message, type = 'info', duration = 4200) {
+        document.querySelector('.app-toast')?.remove();
+        clearTimeout(toastTimer);
+        const toast = document.createElement('div');
+        toast.className = `app-toast ${type}`;
+        toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+        toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        toastTimer = setTimeout(() => toast.remove(), duration);
+      }
+
+      function actionDialog({ title, message, confirmLabel = 'Continue', danger = false, reasonLabel = '', reasonPlaceholder = '' }) {
+        return new Promise(resolve => {
+          const modal = document.createElement('div');
+          const hasReason = Boolean(reasonLabel);
+          let settled = false;
+          const finish = value => {
+            if (settled) return;
+            settled = true;
+            removeEventListener('keydown', onEscape);
+            modal.remove();
+            resolve(value);
+          };
+          const onEscape = event => {
+            if (event.key === 'Escape') finish(null);
+          };
+          modal.className = 'mo';
+          modal.innerHTML = `<div class="mb action-dialog" role="${hasReason ? 'dialog' : 'alertdialog'}" aria-modal="true" aria-labelledby="action-dialog-title">
+            <h3 id="action-dialog-title">${E(title)}</h3>
+            <p>${E(message)}</p>
+            ${hasReason ? `<label for="action-dialog-reason">${E(reasonLabel)}</label><textarea id="action-dialog-reason" maxlength="200" rows="3" placeholder="${E(reasonPlaceholder)}"></textarea><p class="action-dialog-error" id="action-dialog-error" role="alert" aria-live="polite"></p>` : ''}
+            <div class="ac"><button class="btn o" type="button" data-dialog-cancel>Cancel</button><button class="btn ${danger ? 'r' : ''}" type="button" data-dialog-confirm>${E(confirmLabel)}</button></div>
+          </div>`;
+          document.body.appendChild(modal);
+          addEventListener('keydown', onEscape);
+          modal.onclick = event => {
+            if (event.target === modal || event.target.closest('[data-dialog-cancel]')) finish(null);
+            if (!event.target.closest('[data-dialog-confirm]')) return;
+            if (!hasReason) return finish(true);
+            const input = modal.querySelector('#action-dialog-reason');
+            const reason = input.value.trim();
+            if (!reason) {
+              modal.querySelector('#action-dialog-error').textContent = 'Enter a reason to continue.';
+              input.focus();
+              return;
+            }
+            finish(reason);
+          };
+          (hasReason ? modal.querySelector('#action-dialog-reason') : modal.querySelector('[data-dialog-cancel]')).focus();
+        });
       }
 
       function showSaveStatus(type, options = {}) {
@@ -1529,7 +1616,7 @@
         if (e.key == 'Escape') { e.target.value = ''; $('#qr').classList.add('hidden'); }
       });
       $('#qb').onclick = () => { $('#q').focus(); doSearch(); };
-      document.addEventListener('click', e => {
+      document.addEventListener('click', async e => {
         const s = e.target.closest('.si[data-sgo]');
         if (s) {
           const [p, k] = s.dataset.sgo.split(':');
@@ -1579,6 +1666,7 @@
             await c.onSave(b, password);
             x();
             await load();
+            showToast(c.successMessage || 'Changes saved.', 'success');
           } catch (e) {
             m.querySelector('#merr').textContent = e.message;
           }
@@ -1624,6 +1712,8 @@
             });
             close();
             await load();
+            location.hash = 'rejected';
+            showToast('Booking declined.', 'success');
           } catch (requestError) {
             error.textContent = requestError.message;
             button.disabled = false;
@@ -1673,6 +1763,7 @@
             close();
             await load();
             route(false);
+            showToast(role ? 'Role permissions updated.' : 'Role created.', 'success');
           } catch (error) {
             m.querySelector('#role-error').textContent = error.message;
           }
@@ -1681,8 +1772,16 @@
       }
 
       const save = (p, id, b) => api(id ? `${p}/${id}` : p, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(b) });
-      const openDr = d => openForm({ title: d ? 'Edit driver' : 'Driver details', data: d, save: d ? 'Save changes' : 'Save driver', fields: [{ k: 'firstName', l: 'First name', r: 1 }, { k: 'lastName', l: 'Last name' }, { k: 'phone', l: 'Phone number', t: 'tel', r: 1 }, { k: 'email', l: 'Email', t: 'email' }, { k: 'nic', l: 'NIC No' }, { k: 'license', l: 'Driving licence' }, { k: 'address', l: 'Address', w: 1 }, { k: 'city', l: 'City (district)', t: 'select', o: DIST, ph: 'Select district' }, { k: 'vehicleType', l: 'Vehicle type', t: 'select', o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }], seg: can('drivers.status') ? { title: 'Availability', k: 'status', def: 'Available', o: [['Available', '', 'stAvailable'], ['Unavailable', '', 'stUnavailable'], ['On trip', '', 'stOntrip']] } : undefined, onSave: b => save('/drivers', d?.id, b) });
-      const openVe = d => openForm({ title: d ? 'Edit vehicle' : 'Vehicle details', data: d, save: d ? 'Save changes' : 'Save vehicle', fields: [{ k: 'name', l: 'Vehicle name', r: 1 }, { k: 'model', l: 'Vehicle model', r: 1 }, { k: 'plate', l: 'Number plate', r: 1 }, { k: 'type', l: 'Vehicle type', t: 'select', r: 1, o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }, { k: 'color', l: 'Vehicle colour' }, { k: 'seats', l: 'Vehicle seats', t: 'number' }], seg: { title: 'Air conditioning', k: 'ac', def: 'A/C', nb: 1, o: [['A/C'], ['Non A/C']] }, onSave: b => save('/fleet', d?.id, b) });
+      const openDr = d => openForm({
+        title: d ? 'Edit driver' : 'Driver details',
+        data: d,
+        save: d ? 'Save changes' : 'Save driver',
+        fields: [{ k: 'firstName', l: 'First name', r: 1 }, { k: 'lastName', l: 'Last name' }, { k: 'phone', l: 'Phone number', t: 'tel', r: 1 }, { k: 'email', l: 'Email', t: 'email' }, { k: 'nic', l: 'NIC No' }, { k: 'license', l: 'Driving licence' }, { k: 'address', l: 'Address', w: 1 }, { k: 'city', l: 'City (district)', t: 'select', o: DIST, ph: 'Select district' }, { k: 'vehicleType', l: 'Vehicle type', t: 'select', o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }],
+        seg: can('drivers.status') ? { title: 'Availability', k: 'status', def: 'Available', o: [['Available', '', 'stAvailable'], ['Unavailable', '', 'stUnavailable'], ['On trip', '', 'stOntrip']] } : undefined,
+        successMessage: d ? 'Driver updated.' : 'Driver added.',
+        onSave: b => save('/drivers', d?.id, b),
+      });
+      const openVe = d => openForm({ title: d ? 'Edit vehicle' : 'Vehicle details', data: d, save: d ? 'Save changes' : 'Save vehicle', fields: [{ k: 'name', l: 'Vehicle name', r: 1 }, { k: 'model', l: 'Vehicle model', r: 1 }, { k: 'plate', l: 'Number plate', r: 1 }, { k: 'type', l: 'Vehicle type', t: 'select', r: 1, o: [['Sedan', 'Sedan Cars'], ['SUV', 'SUV'], ['KDH', 'KDH'], ['Hatchback', 'Hatchback']], ph: 'Select vehicle type' }, { k: 'color', l: 'Vehicle colour' }, { k: 'seats', l: 'Vehicle seats', t: 'number' }], seg: { title: 'Air conditioning', k: 'ac', def: 'A/C', nb: 1, o: [['A/C'], ['Non A/C']] }, successMessage: d ? 'Vehicle updated.' : 'Vehicle added.', onSave: b => save('/fleet', d?.id, b) });
       const createUs = async (b, password) => {
         const credential = await createUserWithEmailAndPassword(userAuth, b.email, password);
         try {
@@ -1700,6 +1799,7 @@
             title: 'Edit administrator details',
             data: d,
             save: 'Save changes',
+            successMessage: 'Administrator details updated.',
             fields: [
               { k: 'name', l: 'Full name', r: 1 },
               { k: 'phone', l: 'Phone', t: 'tel' },
@@ -1718,6 +1818,7 @@
           data: d,
           passwords: !d && !linkExisting,
           save: d ? 'Save changes' : linkExisting ? 'Link account' : 'Create user',
+          successMessage: d ? 'User updated.' : linkExisting ? 'Existing account linked.' : 'User created.',
           fields: [
             { k: 'name', l: 'Full name', r: 1 },
             { k: 'email', l: 'Email', t: 'email', r: 1 },
@@ -1728,7 +1829,28 @@
           onSave: (b, password) => d ? save('/users', d.id, b) : linkExisting ? save('/users', null, b) : createUs(b, password),
         });
       };
-      const patch = (id, body) => api(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }).then(load).catch(e => alert(e.message));
+      const patch = async (id, body) => {
+        try {
+          await api(`/bookings/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+          await load();
+          if (body.status) {
+            const statusViews = {
+              Accepted: ['accepted', 'Booking accepted.'],
+              Rejected: ['rejected', 'Booking declined.'],
+              Completed: ['history', 'Trip completed.'],
+              Cancelled: ['history', 'Trip cancelled.'],
+              'No-show': ['history', 'Booking marked as no-show.'],
+            };
+            const [view, message] = statusViews[body.status] || ['bookings', 'Booking updated.'];
+            location.hash = view;
+            showToast(message, 'success');
+          } else {
+            showToast('Booking changes saved.', 'success');
+          }
+        } catch (error) {
+          showToast(error.message, 'error');
+        }
+      };
       const bookingEdits = () => {
         const updates = {};
         if (can('bookings.assign')) {
@@ -1744,17 +1866,19 @@
         }
         return updates;
       };
+      const reportViewsComingSoon = name => showToast(`${name} is not available yet.`, 'info');
 
-      document.addEventListener('click', e => {
-        const t = e.target;
+      document.addEventListener('click', async e => {
+        const t = e.target.closest('button, a') || e.target;
         if (t.id === 'retry-load') return load();
+        if (t.dataset.coming) return reportViewsComingSoon(t.dataset.coming);
         if (t.dataset.quote) {
           const booking = BK.find(item => item.id == t.dataset.quote);
           const distanceText = $('#dist').value;
           const distance = Number(distanceText);
           const waitingHours = $('#waitHrs').value === '' ? 0 : Number($('#waitHrs').value);
           if (!booking || distanceText === '' || !Number.isFinite(distance) || distance < 0 || !Number.isFinite(waitingHours) || waitingHours < 0)
-            return alert('Enter a valid distance and waiting time.');
+            return showToast('Enter a valid distance and waiting time.', 'error');
           const rateKey = { Sedan: 'rateSedan', SUV: 'rateSUV', KDH: 'rateKDH', Hatchback: 'rateHatch' }[booking.type];
           const pickup = `${booking.pickup} ${booking.dropoff}`.toLowerCase();
           const pickupHour = Number((booking.time || '00:00').split(':')[0]);
@@ -1774,14 +1898,39 @@
         if (t.dataset.acc)
           return patch(t.dataset.acc, { status: 'Accepted', ...bookingEdits() });
         if (t.dataset.sv)
-          return api(`/bookings/${encodeURIComponent(t.dataset.sv)}`, { method: 'PATCH', body: JSON.stringify(bookingEdits()) }).then(() => { alert('Saved'); load(); }).catch(e => alert(e.message));
-        if (t.dataset.done)
-          return confirm('Mark this trip as completed?') && patch(t.dataset.done, { status: 'Completed' });
-        if (t.dataset.noshow)
-          return confirm('Mark this booking as a no-show? The configured grace period must have elapsed.') && patch(t.dataset.noshow, { status: 'No-show' });
+          return api(`/bookings/${encodeURIComponent(t.dataset.sv)}`, { method: 'PATCH', body: JSON.stringify(bookingEdits()) })
+            .then(async () => { await load(); showToast('Booking changes saved.', 'success'); })
+            .catch(error => showToast(error.message, 'error'));
+        if (t.dataset.done) {
+          const confirmed = await actionDialog({
+            title: 'Complete this trip?',
+            message: 'This will mark the booking as completed and move it to Trip history.',
+            confirmLabel: 'Complete trip',
+          });
+          if (confirmed) return patch(t.dataset.done, { status: 'Completed' });
+          return;
+        }
+        if (t.dataset.noshow) {
+          const confirmed = await actionDialog({
+            title: 'Mark as no-show?',
+            message: 'This will record the booking as a no-show and move it to Trip history.',
+            confirmLabel: 'Mark no-show',
+            danger: true,
+          });
+          if (confirmed) return patch(t.dataset.noshow, { status: 'No-show' });
+          return;
+        }
         if (t.dataset.can) {
-          const r = prompt('Reason for cancelling?');
-          return r && patch(t.dataset.can, { status: 'Cancelled', reason: r });
+          const reason = await actionDialog({
+            title: 'Cancel this trip?',
+            message: 'The booking will be cancelled and moved to Trip history.',
+            confirmLabel: 'Cancel trip',
+            danger: true,
+            reasonLabel: 'Reason for cancelling',
+            reasonPlaceholder: 'Enter the reason for cancellation',
+          });
+          if (reason) return patch(t.dataset.can, { status: 'Cancelled', reason });
+          return;
         }
         if (t.dataset.dec) {
           return openDeclineDialog(t.dataset.dec);
@@ -1789,30 +1938,104 @@
         if (t.dataset.roleNew !== undefined) return openRoleForm();
         if (t.dataset.roleEdit) return openRoleForm(ROLE_DEFINITIONS.find(role => role.name === t.dataset.roleEdit));
         if (t.dataset.roleDelete) {
-          if (!confirm(`Delete the custom role "${t.dataset.roleDelete}"? Users assigned to it must be reassigned first. This cannot be undone.`)) return;
-          return api(`/roles/${encodeURIComponent(t.dataset.roleDelete)}`, { method: 'DELETE' })
-            .then(load).catch(error => alert(error.message));
+          const confirmed = await actionDialog({
+            title: `Delete ${t.dataset.roleDelete}?`,
+            message: 'Users assigned to this role must be reassigned first. This action cannot be undone.',
+            confirmLabel: 'Delete role',
+            danger: true,
+          });
+          if (!confirmed) return;
+          try {
+            await api(`/roles/${encodeURIComponent(t.dataset.roleDelete)}`, { method: 'DELETE' });
+            await load();
+            showToast('Role deleted.', 'success');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+          return;
         }
         if (t.id == 'addDr') return openDr();
         if (t.dataset.edd) return openDr(DR.find(x => x.id == t.dataset.edd));
-        if (t.dataset.st) return api(`/drivers/${t.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ status: t.dataset.st }) }).then(load).catch(e => alert(e.message));
-        if (t.dataset.rmd) return confirm('Remove this driver?') && api(`/drivers/${t.dataset.rmd}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
+        if (t.dataset.st) {
+          try {
+            await api(`/drivers/${t.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ status: t.dataset.st }) });
+            await load();
+            showToast(`Driver status changed to ${t.dataset.st}.`, 'success');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+          return;
+        }
+        if (t.dataset.rmd) {
+          const confirmed = await actionDialog({
+            title: 'Remove this driver?',
+            message: 'This driver will be removed from the back-office fleet records. This action cannot be undone.',
+            confirmLabel: 'Remove driver',
+            danger: true,
+          });
+          if (!confirmed) return;
+          try {
+            await api(`/drivers/${encodeURIComponent(t.dataset.rmd)}`, { method: 'DELETE' });
+            await load();
+            showToast('Driver removed.', 'success');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+          return;
+        }
         if (t.id == 'addVe') return openVe();
         if (t.dataset.edv) return openVe(FLEET.find(x => x.id == t.dataset.edv));
-        if (t.dataset.rmv) return confirm('Remove this vehicle?') && api(`/fleet/${t.dataset.rmv}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
+        if (t.dataset.rmv) {
+          const confirmed = await actionDialog({
+            title: 'Remove this vehicle?',
+            message: 'This vehicle will be removed from the fleet. This action cannot be undone.',
+            confirmLabel: 'Remove vehicle',
+            danger: true,
+          });
+          if (!confirmed) return;
+          try {
+            await api(`/fleet/${encodeURIComponent(t.dataset.rmv)}`, { method: 'DELETE' });
+            await load();
+            showToast('Vehicle removed.', 'success');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+          return;
+        }
         if (t.id == 'addUs') return openUs();
         if (t.id === 'linkExistingUser') return openUs(null, true);
         if (t.dataset.edu) return openUs(US.find(x => x.id == t.dataset.edu));
         if (t.dataset.rmu) {
           const user = US.find(item => item.id === t.dataset.rmu);
           const identity = user ? `${user.name} (${user.email})` : t.dataset.rmu;
-          if (!confirm(`Remove back-office access for ${identity}? Their Firebase sign-in account will not be deleted. This cannot be undone here.`)) return;
-          return api(`/users/${t.dataset.rmu}`, { method: 'DELETE' }).then(load).catch(e => alert(e.message));
+          const confirmed = await actionDialog({
+            title: 'Remove this user?',
+            message: `Remove back-office access for ${identity}? Their Firebase sign-in account will remain. This action cannot be undone here.`,
+            confirmLabel: 'Remove user',
+            danger: true,
+          });
+          if (!confirmed) return;
+          try {
+            await api(`/users/${encodeURIComponent(t.dataset.rmu)}`, { method: 'DELETE' });
+            await load();
+            showToast('User access removed.', 'success');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+          return;
         }
         if (t.dataset.cat) {
           const c = t.dataset.cat, cats = { Sedan: true, SUV: true, KDH: true, Hatchback: true, ...(CFG.categories || {}) };
           cats[c] = cats[c] === false;
-          return api('/settings', { method: 'POST', body: JSON.stringify({ categories: cats }) }).then(() => { CFG.categories = cats; route(); }).catch(e => alert(e.message));
+          try {
+            await api('/settings', { method: 'POST', body: JSON.stringify({ categories: cats }) });
+            CFG.categories = cats;
+            route();
+            showToast(`${c} category ${cats[c] ? 'enabled' : 'disabled'}.`, 'success');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+          return;
         }
         if (t.id == 'sv') {
           const updates = {};
@@ -1828,17 +2051,21 @@
             return String(CFG[key] ?? '') !== String(updates[key] ?? '');
           }).length;
           if (!changedCount) changedCount = Object.keys(updates).length;
+          const saveButton = t;
+          saveButton.disabled = true;
           return api('/settings', { method: 'POST', body: JSON.stringify(updates) }).then(r => {
             mergeSettings(r.settings || updates);
-            route();
             showSaveStatus('saved', {
               count: changedCount,
               reason: r.message || 'Changes saved successfully.'
             });
-          }).catch(e => showSaveStatus('error', {
-            count: changedCount,
-            reason: e.message
-          }));
+            showToast('Settings saved. Refreshing the back office…', 'success', 1800);
+            setTimeout(() => location.reload(), 1200);
+          }).catch(error => {
+            saveButton.disabled = false;
+            showSaveStatus('error', { count: changedCount, reason: error.message });
+            showToast(error.message, 'error');
+          });
         }
         if (t.id == 'ex' && EXP) {
           const c = `\ufeff${[EXP.head, ...EXP.rows].map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n')}`;
@@ -1858,10 +2085,15 @@
         e.preventDefault();
         $('#err').textContent = '';
         $('#err').style.color = '';
+        const button = $('#loginSubmit');
+        button.disabled = true;
+        button.textContent = 'Signing in…';
         try {
           await signInWithEmailAndPassword(auth, $('#em').value, $('#pw').value);
         } catch (error) {
           $('#err').textContent = authErrorMessage(error);
+          button.disabled = false;
+          button.textContent = 'Log in';
         }
       };
       const authErrorMessage = error => {
@@ -1903,6 +2135,8 @@
         document.querySelector('.tsw.fx').classList.toggle('hidden', !!u);
         $('#shell').classList.toggle('hidden', !u);
         if (!u) {
+          $('#loginSubmit').disabled = false;
+          $('#loginSubmit').textContent = 'Log in';
           settingsLoaded = false;
           CURRENT_PERMISSIONS = [];
           IS_SUPER_ADMIN = false;
@@ -1920,12 +2154,12 @@
           syncBack();
           $('#un').textContent = u.displayName || u.email;
           $('#av').textContent = (u.displayName || u.email || '?')[0].toUpperCase();
-          $('#app').innerHTML = '<div class="cd glass-card"><p>Loading your access…</p></div>';
+          $('#app').innerHTML = '<div class="cd glass-card loading-workspace" role="status">Verifying your account and loading your workspace…</div>';
           load();
         }
       });
 
-      setInterval(() => auth.currentUser && load(), 10000);
+      setInterval(() => auth.currentUser && !document.hidden && load(), 30000);
     </script>
   </body>
 </html>

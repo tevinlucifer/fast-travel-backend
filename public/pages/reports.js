@@ -1,9 +1,9 @@
 export default function createReportsPage(ctx) {
   return {
     reports() {
-      const { head, tile } = ctx;
+      const { head, tile, E } = ctx;
       const reports = [['Booking report', 'report'], ['Sales report', 'sales'], ['Payment mode summary', 'paymode'], ['Cash and flow'], ['Refund report'], ['Driver report', 'driverrep'], ['Vehicle utilisation'], ['Customer report', 'customer']];
-      return head('Reports', 'Choose a report, set a date range, then print or export') + `<div class="g g4">${reports.map(report => report[1] ? tile(report[0], 'Open ›', report[1], 'aqua glass-lift') : `<a class="tile aqua glass-lift" onclick="alert('${report[0]}: coming soon')"><h3>${report[0]}</h3><p>Open ›</p></a>`).join('')}</div>`;
+      return head('Reports', 'Choose a report, set a date range, then print or export') + `<div class="g g4">${reports.map(report => report[1] ? tile(report[0], 'Open ›', report[1], 'aqua glass-lift') : `<button type="button" class="tile aqua glass-lift" data-coming="${E(report[0])}"><h3>${E(report[0])}</h3><p>Open ›</p></button>`).join('')}</div>`;
     },
     report() {
       const { BK, inR, setExport, RH, RFBAR, T, E, bd, when, SB } = ctx;

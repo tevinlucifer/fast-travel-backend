@@ -19,7 +19,7 @@ export default function createSettingsPage(ctx) {
       const usersLink = can('users.view') || can('roles.manage')
         ? '<a class="btn o glass-btn" href="#users" style="text-decoration:none">Users and roles</a>'
         : '';
-      return head('Settings', 'Configure booking operations and website content. Blank number fields keep their saved values; enter 0 to set zero.', `${usersLink}${canEdit ? '<button class="btn glass-btn" id="sv">Save changes</button>' : ''}`) +
+      return head('Settings', 'Configure booking operations and website content. Blank number fields keep their saved values; enter 0 to set zero.', `${usersLink}${canEdit ? '<button class="btn glass-btn settings-save-floating" id="sv">Save changes</button>' : ''}`) +
         `<div class="g g3 set">
           ${card('Booking availability', `${toggle('onlineBookings', 'Accept online bookings')}${toggle('maintenanceMode', 'Maintenance mode (blocks new bookings)')}${field('minNotice', 'Minimum booking notice (hours)', 'number')}${field('maxDuration', 'Maximum trip duration (days)', 'number')}${field('buffer', 'Buffer between trips (minutes)', 'number')}${field('grace', 'No-show grace period (minutes)', 'number')}${field('maxPassengers', 'Maximum passengers per booking', 'number')}${area('closedDates', 'Closed dates (comma-separated YYYY-MM-DD)')}${field('airportSameDayHours', 'Airport transfer notice (hours)', 'number')}`)}
           ${card('Cancellation policy', `${field('cancelFee48', 'Fee at least 48 hours before (%)', 'number')}${field('cancelFee24', 'Fee 24–48 hours before (%)', 'number')}${field('cancelFeeUnder24', 'Fee under 24 hours before (%)', 'number')}`)}

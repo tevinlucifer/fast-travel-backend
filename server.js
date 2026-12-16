@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createHash } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import fs from 'fs';
 import pg from 'pg';
@@ -568,20 +569,47 @@ const permissionsForRole = role => {
   return BUILTIN_ROLE_PERMISSIONS[role] || [];
 };
 const hasPermission = (req, permission) => req.permissions?.includes(permission) === true;
+const firebaseIdentityCache = new Map();
+const getFirebaseIdentity = async token => {
+  const key = createHash('sha256').update(token).digest('hex');
+  const now = Date.now();
+  const cached = firebaseIdentityCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.promise;
+  if (cached) firebaseIdentityCache.delete(key);
+
+  const promise = (async () => {
+    const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: token }),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data.users?.[0] || null;
+  })();
+  firebaseIdentityCache.set(key, { promise, expiresAt: now + 30_000 });
+  if (firebaseIdentityCache.size > 500) {
+    for (const [cacheKey, entry] of firebaseIdentityCache) {
+      if (entry.expiresAt <= now || firebaseIdentityCache.size > 500) firebaseIdentityCache.delete(cacheKey);
+    }
+  }
+  try {
+    const identity = await promise;
+    if (!identity) firebaseIdentityCache.delete(key);
+    return identity;
+  } catch (error) {
+    firebaseIdentityCache.delete(key);
+    throw error;
+  }
+};
 
 async function requireStaff(req, res, next) {
   res.set('Cache-Control', 'private, no-store');
   try {
     const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
     if (!match) return res.status(401).json({ success: false, message: 'Missing auth token.' });
-    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_API_KEY}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: match[1] }),
-    });
-    if (!r.ok) return res.status(401).json({ success: false, message: 'Invalid or expired token.' });
-    const data = await r.json();
-    const identity = data.users?.[0];
+    const identity = await getFirebaseIdentity(match[1]);
+    if (!identity) return res.status(401).json({ success: false, message: 'Invalid or expired token.' });
     const email = String(identity?.email || '').trim().toLowerCase();
     if (!identity || !email) return res.status(401).json({ success: false, message: 'Account identity is unavailable.' });
     await refreshUsersStore();
