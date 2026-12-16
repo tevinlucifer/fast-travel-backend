@@ -130,13 +130,12 @@
       .action-dialog p { margin: 8px 0 16px; color: var(--mut); line-height: 1.5; white-space: pre-line; }
       .action-dialog textarea { min-height: 90px; width: 100%; }
       .action-dialog-error { min-height: 18px; margin: 6px 0 0 !important; color: #f87171 !important; font-size: 13px; }
-      .settings-save-floating { position: fixed; right: 30px; bottom: 26px; z-index: 15; box-shadow: 0 12px 30px rgba(0,0,0,.38); }
       .loading-workspace { display: flex; align-items: center; gap: 12px; }
       .loading-workspace::before { content: ""; width: 18px; height: 18px; border: 2px solid rgba(96,165,250,.35); border-top-color: #60a5fa; border-radius: 50%; animation: workspace-spin .8s linear infinite; }
       @keyframes workspace-spin { to { transform: rotate(360deg); } }
       @media(max-width:600px) {
         .app-toast { top: 76px; left: 16px; right: 16px; width: auto; }
-        .settings-save-floating { right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); }
+        .settings-sticky-header { margin-right: -16px; margin-left: -16px; padding-right: 16px; padding-left: 16px; }
       }
       @media(max-width:900px) {
         .save-status { left: 16px; right: 16px; width: auto; }
@@ -312,6 +311,19 @@
       h1.t { font-size: 24px; font-weight: 700; }
       .sub { color: var(--mut); font-size: 14px; margin: 4px 0 16px; }
       .hd { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+      .settings-sticky-header {
+        position: sticky;
+        top: 0;
+        z-index: 13;
+        margin: -6px -32px 16px;
+        padding: 14px 32px 10px;
+        border-bottom: 1px solid var(--ln);
+        background: rgba(15,20,31,.94);
+        backdrop-filter: blur(18px) saturate(145%);
+        -webkit-backdrop-filter: blur(18px) saturate(145%);
+      }
+      [data-theme=light] .settings-sticky-header { background: rgba(231,236,245,.94); }
+      .settings-sticky-header .hd { margin: 0; }
       .g { display: grid; gap: 16px; margin-bottom: 16px; }
       .g3 { grid-template-columns: repeat(3,1fr); }
       .g4 { grid-template-columns: repeat(4,1fr); }
