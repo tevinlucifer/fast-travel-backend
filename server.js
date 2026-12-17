@@ -980,8 +980,7 @@ const vehicleType = (v) => {
 app.post('/api/bookings', async (req, res) => {
   try {
     try {
-      await refreshSettingsStore();
-      await refreshBookingsStore();
+      await Promise.all([refreshSettingsStore(), refreshBookingsStore()]);
     } catch (err) {
       console.error('Error loading booking data:', err);
       return res.status(process.env.VERCEL ? 503 : 500).json({

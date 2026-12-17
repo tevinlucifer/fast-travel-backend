@@ -1564,6 +1564,32 @@
           : '<div class="cd glass-card"><h2>Access restricted</h2><p class="sub">Your role does not have permission to view this module.</p></div>';
       }
 
+      let isRefreshingNewBookings = false;
+      async function refreshNewBookings() {
+        if (
+          document.hidden ||
+          !auth.currentUser ||
+          routeFromUrl().split('/')[0] !== 'new' ||
+          isRefreshingNewBookings
+        ) return;
+
+        isRefreshingNewBookings = true;
+        try {
+          const result = await api('/bookings');
+          const bookings = result.bookings || [];
+          const currentSignature = BK.map(booking => `${booking.id}:${booking.status}`).join('|');
+          const nextSignature = bookings.map(booking => `${booking.id}:${booking.status}`).join('|');
+          if (currentSignature !== nextSignature) {
+            BK = bookings;
+            route(true);
+          }
+        } catch (error) {
+          console.error('Unable to refresh new booking requests.', error);
+        } finally {
+          isRefreshingNewBookings = false;
+        }
+      }
+
       let STACK = [];
       const syncBack = () => { $('#bk').disabled = STACK.length < 2; };
       const mobileViewport = matchMedia('(max-width: 600px)');
@@ -1609,6 +1635,7 @@
         route();
       });
       $('#bk').onclick = () => history.back();
+      document.addEventListener('visibilitychange', refreshNewBookings);
 
       const SC = { dash: { t: 'dashboard', k: '', p: 1 }, bookings: { t: 'bookings', k: 'b', p: 1 }, new: { t: 'new requests', k: 'b', s: 'New' }, accepted: { t: 'accepted trips', k: 'b', s: 'Accepted' }, rejected: { t: 'rejected requests', k: 'b', s: 'Rejected' }, history: { t: 'bookings', k: 'b' }, booking: { t: 'bookings', k: 'b' }, report: { t: 'bookings', k: 'b' }, sales: { t: 'bookings', k: 'b' }, paymode: { t: 'bookings', k: 'b' }, driverrep: { t: 'drivers', k: 'd' }, customer: { t: 'bookings', k: 'b' }, reports: { t: 'reports', k: 'r' }, analytics: { t: 'bookings', k: 'b' }, fleet: { t: 'vehicles', k: 'v' }, drivers: { t: 'drivers', k: 'd' }, users: { t: 'users', k: 'u' }, roles: { t: 'roles', k: '' }, settings: { t: 'settings', k: 's' } };
       const TILES = { dash: [['Bookings', 'New, accepted and rejected requests', 'bookings'], ['New requests', 'Waiting for a decision', 'new'], ['Accepted', 'Confirmed trips', 'accepted'], ['Revenue', 'Accepted bookings total', 'analytics'], ['Acceptance rate', 'Accepted vs rejected', 'analytics'], ['Fleet', 'Vehicles', 'fleet'], ['Vehicles available', 'Fleet size', 'fleet'], ['Payments', 'Revenue and reports', 'reports'], ['Reports', 'Booking report and more', 'reports'], ['Analytics', 'Trends and revenue', 'analytics'], ['Drivers', 'Availability and details', 'drivers'], ['Drivers available', 'Live driver availability', 'drivers'], ['Users', 'Accounts and roles', 'users'], ['Settings', 'Rules, rates and vehicle categories', 'settings']], bookings: [['New requests', 'Waiting for a decision', 'new'], ['Accepted', 'Confirmed trips', 'accepted'], ['Rejected', 'Declined requests', 'rejected'], ['Completed and cancelled', 'Finished and cancelled trips', 'history'], ['Needs attention', 'Requests waiting over 2 hours', 'bookings']] };
@@ -2182,6 +2209,7 @@
       });
 
       setInterval(() => auth.currentUser && !document.hidden && load(), 30000);
+      setInterval(refreshNewBookings, 2500);
     </script>
   </body>
 </html>
