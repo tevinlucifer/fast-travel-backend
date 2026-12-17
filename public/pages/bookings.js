@@ -81,7 +81,7 @@ export default function createBookingsPage(ctx) {
         ? `<div class="booking-contact-actions">${whatsappLink}${gmailLink}</div>`
         : '';
       const acceptAction = booking.status === 'New' && can('bookings.accept')
-        ? `<button class="btn g glass-btn" style="width:100%" data-acc="${E(booking.id)}">Accept and notify</button>`
+        ? `<button class="btn g glass-btn booking-accept-action" style="width:100%" data-acc="${E(booking.id)}">Accept and notify</button>`
         : '';
       const bookingActions = [
         ['New', 'Accepted'].includes(booking.status) && can('bookings.decline') ? `<button class="btn r glass-btn" style="width:100%" data-dec="${E(booking.id)}">Decline with reason</button>` : '',
