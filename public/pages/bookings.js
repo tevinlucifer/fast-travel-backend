@@ -1,3 +1,8 @@
+function whatsappPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.startsWith('00') ? digits.slice(2) : digits.startsWith('0') ? `94${digits.slice(1)}` : digits;
+}
+
 export default function createBookingsPage(ctx) {
   return {
     bookings() {
@@ -16,10 +21,6 @@ export default function createBookingsPage(ctx) {
     },
     new() {
       const { head, T, by, E, when, LKR, can } = ctx;
-      const whatsappPhone = phone => {
-        const digits = String(phone || '').replace(/\D/g, '');
-        return digits.startsWith('00') ? digits.slice(2) : digits.startsWith('0') ? `94${digits.slice(1)}` : digits;
-      };
       return head('New requests', by('New').length + ' waiting for a decision') + T(['Booking ID', 'Customer', 'Mobile', 'From', 'To', 'Type', 'Vehicle', 'Pickup', 'Fare', 'Action'], by('New').map(booking => {
         const phone = whatsappPhone(booking.phone);
         const whatsappLink = phone ? `<a href="https://wa.me/${E(phone)}" target="_blank" rel="noopener noreferrer" aria-label="Message ${E(booking.name)} on WhatsApp" title="Message on WhatsApp"><img src="/images/whatsapp-logo.png" alt="WhatsApp" style="display:block;width:26px;height:26px;object-fit:cover"></a>` : '';
@@ -68,8 +69,21 @@ export default function createBookingsPage(ctx) {
       const paymentField = canEdit
         ? `<label>Payment type<select id="pm" class="glass-input"><option value="">Payment type…</option>${options(PAYS, booking.payment)}</select></label>`
         : `<p>Payment type: ${E(booking.payment || 'Not set')}</p>`;
+      const phone = whatsappPhone(booking.phone);
+      const whatsappLink = phone
+        ? `<a class="booking-contact-link" href="https://wa.me/${E(phone)}" target="_blank" rel="noopener noreferrer" aria-label="Message ${E(booking.name)} on WhatsApp" title="Message on WhatsApp"><img src="/images/whatsapp-logo.png" alt="" aria-hidden="true"></a>`
+        : '';
+      const email = String(booking.email || '').trim();
+      const gmailLink = email
+        ? `<a class="booking-contact-link" href="https://mail.google.com/mail/?view=cm&amp;to=${E(encodeURIComponent(email))}" target="_blank" rel="noopener noreferrer" aria-label="Email ${E(booking.name)}" title="Email customer"><img src="/images/gmail-logo.png" alt="" aria-hidden="true"></a>`
+        : '';
+      const contactActions = whatsappLink || gmailLink
+        ? `<div class="booking-contact-actions">${whatsappLink}${gmailLink}</div>`
+        : '';
+      const acceptAction = booking.status === 'New' && can('bookings.accept')
+        ? `<button class="btn g glass-btn" style="width:100%" data-acc="${E(booking.id)}">Accept and notify</button>`
+        : '';
       const bookingActions = [
-        booking.status === 'New' && can('bookings.accept') ? `<button class="btn g glass-btn" style="width:100%" data-acc="${E(booking.id)}">Accept and notify</button>` : '',
         ['New', 'Accepted'].includes(booking.status) && can('bookings.decline') ? `<button class="btn r glass-btn" style="width:100%" data-dec="${E(booking.id)}">Decline with reason</button>` : '',
         (canAssign || canEdit) ? `<button class="btn o glass-btn" style="width:100%" data-sv="${E(booking.id)}">Save booking changes</button>` : '',
         booking.status === 'Accepted' && can('bookings.complete') ? `<button class="btn glass-btn" style="width:100%" data-done="${E(booking.id)}">Mark trip completed</button>` : '',
@@ -81,7 +95,7 @@ export default function createBookingsPage(ctx) {
         : `<p>Fare: ${LKR(booking.fare)}</p>`;
       return head('Booking ' + E(booking.id), bd(booking.status, statusClass) + ' Received ' + new Date(booking.createdAt).toLocaleString() + ' via website') +
         `<div class="two"><div class="cd glass-card"><h4>Trip</h4><p>${E(booking.pickup)} → ${E(booking.dropoff)} · ${when(booking)}</p><p>Passengers ${E(booking.passengers)}${booking.nationality ? ' · Nationality ' + E(booking.nationality) : ''}</p>${booking.service ? `<p>Service: ${E(booking.service)}</p>` : ''}${booking.flight ? `<p>Flight: ${E(booking.flight)}</p>` : ''}<p>Special request: ${E(booking.requests || 'none')}</p><p>Cancellation fee ${booking.status == 'Cancelled' ? 'charged' : 'estimate'}: <b>${feeEstimate}</b></p>${booking.status == 'No-show' && booking.noShowAt ? `<p>No-show recorded ${E(new Date(booking.noShowAt).toLocaleString())}</p>` : ''}<hr><h4 style="margin-top:12px">Customer</h4><p>${E(booking.name)} · ${E(booking.phone)} · ${E(booking.email)}</p><hr><h4 style="margin-top:12px">Fare</h4><div class="row"><p>${E(booking.vehicle || booking.type || 'Vehicle not chosen')}</p><b>${LKR(booking.fare)}</b></div>${fareFields}</div>
-        <div class="cd glass-card"><h4>Assign and manage</h4>${assignmentFields}${paymentField}${bookingActions ? `<div class="booking-actions">${bookingActions}</div>` : ''}</div></div>`;
+        <div class="cd glass-card booking-manage-card"><h4>Assign and manage</h4>${assignmentFields}${paymentField}${acceptAction}${contactActions}${bookingActions ? `<div class="booking-actions booking-actions-bottom">${bookingActions}</div>` : ''}</div></div>`;
     }
   };
 }

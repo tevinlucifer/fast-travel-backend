@@ -397,6 +397,13 @@
       .request-actions .btn.s { padding: 5px 12px; line-height: 1.2; }
       .request-contact-links { display: flex; align-items: center; justify-content: center; gap: 5px; }
       .booking-actions { display: grid; gap: 8px; margin-top: 16px; }
+      .booking-manage-card { display: flex; flex-direction: column; }
+      .booking-contact-actions { display: flex; justify-content: center; gap: 10px; margin: 12px 0 16px; }
+      .booking-contact-link { width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid var(--ln); border-radius: 12px; background: var(--pill); transition: transform .18s ease, border-color .18s ease; }
+      .booking-contact-link:hover { transform: translateY(-2px); border-color: #60a5fa; }
+      .booking-contact-link:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+      .booking-contact-link img { display: block; width: 26px; height: 26px; object-fit: cover; border-radius: 6px; }
+      .booking-actions-bottom { margin-top: auto; padding-top: 16px; }
       tbody tr:nth-child(odd) { background: var(--odd); }
       tbody tr { transition: background .18s ease; }
       tbody tr:hover { background: rgba(255,255,255,.06); }
